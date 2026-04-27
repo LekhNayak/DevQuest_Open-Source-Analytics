@@ -22,6 +22,7 @@ The JWT is issued after GitHub OAuth and after onboarding completion.
   - [DELETE /api/repos/watch/:repoId](#delete-apireposwatchrepoid)
   - [GET /api/repos/:owner/:repo](#get-apireposownerrepo)
   - [GET /api/repos/:owner/:repo/issues](#get-apireposownerrepoissues)
+  - [POST /api/repos/:owner/:repo/scan](#post-apireposownerreposcan)
   - [GET /api/repos/:owner/:repo/contributors](#get-apireposownerrepocontributors)
   - [GET /api/repos/:owner/:repo/activity](#get-apireposownerrepoactivity)
 - [Issues](#issues)
@@ -445,6 +446,63 @@ Returns open issues for a specific repo stored in the database.
   }
 }
 ```
+
+---
+
+### POST /api/repos/:owner/:repo/scan
+
+Triggers a SonarQube scan for the repo and returns scored issues.  
+If the cache is valid (`sonarqube_cache_valid = true`), returns stored issues immediately.  
+Otherwise triggers a fresh scan, scores all issues, upserts them, and marks the cache valid.
+
+> **Note:** SonarQube integration is currently stubbed — returns realistic mock data. Real implementation will call the SonarQube Web API using `SONARQUBE_URL` + `SONARQUBE_TOKEN`.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `owner` | GitHub owner login |
+| `repo` | Repository name |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "cached": false,
+    "scannedAt": "2026-04-27T10:30:00.000Z",
+    "issues": [
+      {
+        "id": "uuid",
+        "external_id": "sonar-1714211400000-0",
+        "source": "sonarqube",
+        "title": "Cognitive Complexity of 24 is too high (max 15)",
+        "body": "Refactor this function to reduce its Cognitive Complexity from 24 to the 15 allowed.",
+        "state": "open",
+        "sonarqube_type": "CODE_SMELL",
+        "sonarqube_severity": "MAJOR",
+        "sonarqube_file": "src/utils/helpers.ts",
+        "sonarqube_line": 87,
+        "sonarqube_component": "com.example:project:src/utils/helpers.ts",
+        "difficulty_score": 32.5,
+        "difficulty_label": "medium",
+        "complexity_score": 25,
+        "churn_score": 0,
+        "loc_affected": 87
+      }
+    ]
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 404 | Repo not found — sync it first via GET /api/repos/:owner/:repo |
+| 502 | SonarQube scan failed |
 
 ---
 

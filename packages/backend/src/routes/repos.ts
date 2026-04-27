@@ -5,6 +5,8 @@ import { authenticateJWT } from '../auth/middleware';
 import { githubService, RateLimitError } from '../services/githubService';
 import { upsertRepo } from '../services/repoService';
 import { repoSyncQueue } from '../queues/repoSyncQueue';
+import { sonarqubeService, SonarIssue } from '../services/sonarqubeService';
+import { scoreBatch, IssueData } from '../services/scoringService';
 
 const router = Router();
 
@@ -190,6 +192,145 @@ router.delete(
         [req.user!.userId, repoId],
       );
       res.json({ success: true, data: { message: 'Repo unwatched' } });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+  },
+);
+
+// ─── POST /api/repos/:owner/:repo/scan ───────────────────────────────────────
+// Returns SonarQube issues. Uses cache if valid, otherwise triggers a fresh scan.
+
+router.post(
+  '/:owner/:repo/scan',
+  [ownerParam, repoParam],
+  async (req: Request, res: Response) => {
+    if (!validationGuard(req, res)) return;
+
+    const { owner, repo } = req.params as { owner: string; repo: string };
+
+    try {
+      // 1. Look up repo in DB
+      const { rows: repoRows } = await pool.query(
+        `SELECT id, sonarqube_cache_valid, sonarqube_last_scanned_at
+         FROM repos WHERE full_name = $1`,
+        [`${owner}/${repo}`],
+      );
+
+      if (!repoRows[0]) {
+        res.status(404).json({ success: false, error: 'Repo not found — sync it first via GET /api/repos/:owner/:repo' });
+        return;
+      }
+
+      const repoId        = repoRows[0].id                     as string;
+      const cacheValid    = repoRows[0].sonarqube_cache_valid   as boolean;
+      const lastScannedAt = repoRows[0].sonarqube_last_scanned_at as string | null;
+
+      // 2. Cache hit — return stored SonarQube issues
+      if (cacheValid) {
+        const { rows: issueRows } = await pool.query(
+          `SELECT id, external_id, source, title, body, state, labels, assignees,
+                  author_username, author_avatar_url, github_url,
+                  sonarqube_type, sonarqube_severity, sonarqube_file,
+                  sonarqube_line, sonarqube_component,
+                  difficulty_score, difficulty_label, complexity_score, churn_score, loc_affected,
+                  comment_count, created_at, updated_at, closed_at
+           FROM issues
+           WHERE repo_id = $1 AND source = 'sonarqube'
+           ORDER BY difficulty_score ASC NULLS LAST`,
+          [repoId],
+        );
+        res.json({ success: true, data: { issues: issueRows, scannedAt: lastScannedAt, cached: true } });
+        return;
+      }
+
+      // 3. Cache miss — trigger scan, poll, score, upsert
+      const projectKey = `${owner}_${repo}`;
+
+      const { taskId } = await sonarqubeService.triggerScan(`${owner}/${repo}`);
+
+      let status = await sonarqubeService.getScanStatus(taskId);
+      while (status === 'PENDING' || status === 'IN_PROGRESS') {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        status = await sonarqubeService.getScanStatus(taskId);
+      }
+
+      if (status === 'FAILED') {
+        res.status(502).json({ success: false, error: 'SonarQube scan failed' });
+        return;
+      }
+
+      const rawIssues = await sonarqubeService.getIssues(projectKey);
+
+      // Score all issues
+      const scored = await scoreBatch(
+        rawIssues as (SonarIssue & IssueData)[],
+        owner,
+        repo,
+      );
+
+      // Upsert each issue
+      const now = new Date().toISOString();
+      await Promise.all(
+        scored.map((issue) =>
+          pool.query(
+            `INSERT INTO issues (
+               repo_id, source, external_id, title, body, state,
+               labels, assignees, author_username, author_avatar_url, github_url,
+               sonarqube_type, sonarqube_severity, sonarqube_file,
+               sonarqube_line, sonarqube_component,
+               difficulty_score, difficulty_label, complexity_score, churn_score, loc_affected,
+               comment_count, created_at, updated_at, closed_at
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+             ON CONFLICT (repo_id, source, external_id) DO UPDATE SET
+               title              = EXCLUDED.title,
+               body               = EXCLUDED.body,
+               sonarqube_severity = EXCLUDED.sonarqube_severity,
+               difficulty_score   = EXCLUDED.difficulty_score,
+               difficulty_label   = EXCLUDED.difficulty_label,
+               complexity_score   = EXCLUDED.complexity_score,
+               churn_score        = EXCLUDED.churn_score,
+               loc_affected       = EXCLUDED.loc_affected,
+               updated_at         = EXCLUDED.updated_at`,
+            [
+              repoId,
+              issue.source,
+              issue.external_id,
+              issue.title,
+              issue.body,
+              issue.state,
+              JSON.stringify(issue.labels),
+              JSON.stringify(issue.assignees),
+              issue.author_username,
+              issue.author_avatar_url,
+              issue.github_url,
+              issue.sonarqube_type,
+              issue.sonarqube_severity,
+              issue.sonarqube_file,
+              issue.sonarqube_line,
+              issue.sonarqube_component,
+              issue.difficulty_score,
+              issue.difficulty_label,
+              issue.complexity_score,
+              issue.churn_score,
+              issue.loc_affected,
+              issue.comment_count,
+              issue.created_at,
+              issue.updated_at,
+              issue.closed_at,
+            ],
+          ),
+        ),
+      );
+
+      // Mark cache valid
+      await pool.query(
+        `UPDATE repos SET sonarqube_cache_valid = TRUE, sonarqube_last_scanned_at = $1 WHERE id = $2`,
+        [now, repoId],
+      );
+
+      res.json({ success: true, data: { issues: scored, scannedAt: now, cached: false } });
     } catch (err) {
       console.error(err);
       res.status(500).json({ success: false, error: 'Internal server error' });
