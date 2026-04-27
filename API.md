@@ -26,6 +26,7 @@ The JWT is issued after GitHub OAuth and after onboarding completion.
   - [GET /api/repos/:owner/:repo/activity](#get-apireposownerrepoactivity)
 - [Issues](#issues)
 - [Hints](#hints)
+- [Webhooks](#webhooks)
 - [Leaderboard](#leaderboard)
   - [GET /api/leaderboard/overall](#get-apileaderboardoverall)
   - [GET /api/leaderboard/branch/:branch](#get-apileaderboardbranchbranch)
@@ -821,6 +822,52 @@ Generates or retrieves hint level 3 — gives a concrete fix direction with opti
 | 401 | Unauthorized |
 | 403 | You must request hint level 2 before level 3 |
 | 404 | Issue not found |
+
+---
+
+## Webhooks
+
+### POST /api/webhooks/github
+
+Receives GitHub webhook events. Must be registered in your GitHub repo/org settings pointing to `{SERVER_URL}/api/webhooks/github`.
+
+**Auth required:** No (verified via HMAC signature)  
+**Content-Type:** `application/json`  
+**Headers required:**
+
+| Header | Description |
+|--------|-------------|
+| `X-Hub-Signature-256` | `sha256=<hmac>` of the raw body, signed with `GITHUB_WEBHOOK_SECRET` |
+| `X-GitHub-Event` | Event type sent by GitHub |
+
+**Handled events**
+
+| Event | Condition | Action |
+|-------|-----------|--------|
+| `ping` | Always | Returns `{ message: 'pong' }` |
+| `push` | Repo exists in DB | Queues `sync-issues` + `invalidate-sonarqube` for the repo |
+| `issues` | `action` is `opened`, `edited`, or `closed` — repo exists in DB | Queues `sync-issues` for the repo |
+| _(any other)_ | — | Acknowledged and ignored |
+
+All events return `200`. Unknown repos are silently ignored (repo must be in the DB first).
+
+**Response (ping)**
+```json
+{ "success": true, "data": { "message": "pong" } }
+```
+
+**Response (all other events)**
+```json
+{ "success": true, "data": null }
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 401 | Invalid signature |
+| 400 | Invalid JSON payload |
+| 500 | Webhook secret not configured |
 
 ---
 
