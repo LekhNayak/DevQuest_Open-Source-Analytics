@@ -1,0 +1,708 @@
+# API Documentation
+
+Base URL: `http://localhost:3000`  
+All endpoints are prefixed with `/api`.  
+All responses follow the shape: `{ success: boolean, data?: any, error?: string }`.
+
+**Authentication:** Protected routes require an `Authorization: Bearer <token>` header.  
+The JWT is issued after GitHub OAuth and after onboarding completion.
+
+---
+
+## Table of Contents
+
+- [Health](#health)
+- [Auth](#auth)
+- [Onboarding](#onboarding)
+- [Repos](#repos)
+- [Issues](#issues)
+
+---
+
+## Health
+
+### GET /api/health
+
+Public. Server liveness check.
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "status": "ok",
+    "college": "Your College Name"
+  }
+}
+```
+
+---
+
+## Auth
+
+### GET /api/auth/github
+
+Initiates the GitHub OAuth flow. Redirects the browser to GitHub's authorization page.
+
+**Auth required:** No  
+**Query params:** None
+
+**Behavior:** Redirects to `https://github.com/login/oauth/authorize`.  
+After the user authorizes, GitHub redirects to `/api/auth/github/callback`.
+
+---
+
+### GET /api/auth/github/callback
+
+GitHub redirects here after authorization. Handled internally — do not call directly.
+
+**Behavior on success:**
+- New user (profile incomplete) → redirects to `{CLIENT_URL}/onboarding?token=<jwt>`
+- Returning user → redirects to `{CLIENT_URL}/dashboard?token=<jwt>`
+
+**Behavior on failure:** Redirects to `{CLIENT_URL}/login?error=oauth_failed`
+
+**JWT payload:**
+```json
+{
+  "userId": "uuid",
+  "githubUsername": "string",
+  "profileComplete": false,
+  "branch": null,
+  "year": null
+}
+```
+
+---
+
+### GET /api/auth/me
+
+Returns the authenticated user's full profile from the database.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "github_id": "12345678",
+    "github_username": "octocat",
+    "github_avatar_url": "https://avatars.githubusercontent.com/...",
+    "full_name": "John Doe",
+    "uid": "2K22/CO/101",
+    "branch": "CSE",
+    "year": "SE",
+    "profile_complete": true,
+    "created_at": "2024-01-01T00:00:00.000Z"
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 401 | No token provided |
+| 401 | Invalid or expired token |
+| 404 | User not found |
+
+---
+
+### POST /api/auth/logout
+
+Stateless logout. The server holds no session — the client must discard the JWT.
+
+**Auth required:** No
+
+**Response**
+```json
+{
+  "success": true,
+  "data": { "message": "Logged out" }
+}
+```
+
+---
+
+## Onboarding
+
+### POST /api/onboarding/complete
+
+Completes the user's profile. Must be called once after first GitHub login.  
+Returns a new JWT with `profileComplete: true`.
+
+**Auth required:** Yes
+
+**Request body**
+```json
+{
+  "fullName": "John Doe",
+  "uid": "2K22/CO/101",
+  "branch": "CSE",
+  "year": "SE"
+}
+```
+
+**Validation rules**
+
+| Field | Rules |
+|-------|-------|
+| `fullName` | Non-empty string |
+| `uid` | Non-empty string, must be unique across all users |
+| `branch` | One of: `CE`, `CSE`, `EXTC` |
+| `year` | One of: `FE`, `SE`, `TE`, `BE` |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "token": "<new-jwt>",
+    "user": {
+      "id": "uuid",
+      "github_username": "octocat",
+      "full_name": "John Doe",
+      "uid": "2K22/CO/101",
+      "branch": "CSE",
+      "year": "SE",
+      "profile_complete": true
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | Validation error (first failing field) |
+| 401 | No token / invalid token |
+| 409 | This UID is already registered |
+
+---
+
+### GET /api/onboarding/status
+
+Returns the user's current onboarding state.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "profileComplete": false,
+    "user": {
+      "id": "uuid",
+      "github_username": "octocat",
+      "github_avatar_url": "https://...",
+      "full_name": null,
+      "uid": null,
+      "branch": null,
+      "year": null,
+      "profile_complete": false
+    }
+  }
+}
+```
+
+---
+
+## Repos
+
+### GET /api/repos
+
+Lists all repos stored in the database, sorted by stars descending.
+
+**Auth required:** No
+
+**Query params**
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `language` | string | Filter by primary language (e.g. `TypeScript`) |
+| `page` | integer ≥ 1 | Page number (default: 1) |
+| `limit` | integer 1–50 | Results per page (default: 20) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "repos": [
+      {
+        "id": "uuid",
+        "owner": "facebook",
+        "name": "react",
+        "full_name": "facebook/react",
+        "description": "The library for web and native user interfaces.",
+        "language": "JavaScript",
+        "stars": 228000,
+        "forks": 46700,
+        "open_issues_count": 900,
+        "topics": ["declarative", "ui"],
+        "github_url": "https://github.com/facebook/react",
+        "homepage": "https://react.dev",
+        "license": "MIT",
+        "default_branch": "main",
+        "updated_at": "2024-01-01T00:00:00.000Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 5,
+      "pages": 1
+    }
+  }
+}
+```
+
+---
+
+### GET /api/repos/search
+
+Live search via GitHub API (not from DB). Results are Redis-cached for 10 minutes.
+
+**Auth required:** No
+
+**Query params**
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `q` | string | Yes | Search query |
+| `language` | string | No | Filter by language |
+| `page` | integer | No | Page number (default: 1) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "repos": [ /* same shape as GET /api/repos items */ ],
+    "totalCount": 1234
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | q is required |
+| 429 | Rate limit exceeded (includes `retryAfter` seconds) |
+
+---
+
+### GET /api/repos/watched
+
+Returns all repos the authenticated user is watching.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "uuid",
+      "owner": "facebook",
+      "name": "react",
+      "full_name": "facebook/react",
+      "description": "...",
+      "language": "JavaScript",
+      "stars": 228000,
+      "open_issues_count": 900,
+      "github_url": "https://github.com/facebook/react",
+      "topics": ["ui"]
+    }
+  ]
+}
+```
+
+---
+
+### GET /api/repos/:owner/:repo
+
+Returns full repo details including language breakdown and top contributors.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `owner` | GitHub owner login (e.g. `facebook`) |
+| `repo` | Repository name (e.g. `react`) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "owner": "facebook",
+    "name": "react",
+    "full_name": "facebook/react",
+    "description": "...",
+    "language": "JavaScript",
+    "stars": 228000,
+    "forks": 46700,
+    "watchers": 6700,
+    "open_issues_count": 900,
+    "license": "MIT",
+    "topics": ["ui"],
+    "default_branch": "main",
+    "homepage": "https://react.dev",
+    "github_url": "https://github.com/facebook/react",
+    "readme_content": "# React\n...",
+    "languages": [
+      { "language": "JavaScript", "bytes": 1200000, "percentage": 87.5 },
+      { "language": "TypeScript", "bytes": 171428, "percentage": 12.5 }
+    ],
+    "contributors": [
+      { "github_username": "gaearon", "github_avatar_url": "https://...", "contributions": 2840 }
+    ]
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 404 | Repo not found — try syncing it first |
+
+---
+
+### POST /api/repos/:owner/:repo/sync
+
+Fetches the latest data from GitHub and upserts it into the database.  
+Syncs: repo metadata, languages, contributors, README, and open issues.
+
+**Auth required:** Yes
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `owner` | GitHub owner login |
+| `repo` | Repository name |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "repoId": "uuid",
+    "message": "facebook/react synced"
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 401 | Unauthorized |
+| 429 | GitHub rate limit exceeded (includes `retryAfter`) |
+| 500 | Internal server error |
+
+---
+
+### GET /api/repos/:owner/:repo/issues
+
+Returns open issues for a specific repo stored in the database.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `owner` | GitHub owner login |
+| `repo` | Repository name |
+
+**Query params**
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `difficulty` | `easy` \| `medium` \| `hard` \| `expert` | Filter by difficulty label |
+| `source` | `github` \| `sonarqube` | Filter by issue source |
+| `page` | integer ≥ 1 | Page number (default: 1) |
+| `limit` | integer 1–100 | Results per page (default: 20) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "issues": [
+      {
+        "id": "uuid",
+        "external_id": "1234",
+        "source": "github",
+        "title": "Fix memory leak in useEffect",
+        "state": "open",
+        "labels": [{ "name": "bug", "color": "d73a4a" }],
+        "author_username": "octocat",
+        "author_avatar_url": "https://...",
+        "github_url": "https://github.com/facebook/react/issues/1234",
+        "difficulty_score": 3.5,
+        "difficulty_label": "medium",
+        "comment_count": 12,
+        "created_at": "2024-01-01T00:00:00.000Z"
+      }
+    ],
+    "pagination": { "page": 1, "limit": 20, "total": 45, "pages": 3 }
+  }
+}
+```
+
+---
+
+### POST /api/repos/:owner/:repo/watch
+
+Adds a repo to the authenticated user's watch list.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": { "message": "Repo watched" }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 404 | Repo not found |
+
+---
+
+### DELETE /api/repos/:owner/:repo/watch
+
+Removes a repo from the authenticated user's watch list.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": { "message": "Repo unwatched" }
+}
+```
+
+---
+
+## Issues
+
+### GET /api/issues
+
+Global issue feed across all repos with multi-dimensional filtering.
+
+**Auth required:** No
+
+**Query params**
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `difficulty` | `easy` \| `medium` \| `hard` \| `expert` | Filter by difficulty |
+| `source` | `github` \| `sonarqube` | Filter by source |
+| `language` | string | Filter by repo primary language |
+| `label` | string | Filter by label name (partial match) |
+| `page` | integer ≥ 1 | Page number (default: 1) |
+| `limit` | integer 1–100 | Results per page (default: 20) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "issues": [
+      {
+        "id": "uuid",
+        "external_id": "1234",
+        "source": "github",
+        "title": "Fix memory leak in useEffect",
+        "state": "open",
+        "labels": [{ "name": "good first issue", "color": "7057ff" }],
+        "author_username": "octocat",
+        "author_avatar_url": "https://...",
+        "github_url": "https://github.com/facebook/react/issues/1234",
+        "difficulty_score": 1.2,
+        "difficulty_label": "easy",
+        "comment_count": 3,
+        "created_at": "2024-01-01T00:00:00.000Z",
+        "repo_full_name": "facebook/react",
+        "repo_language": "JavaScript",
+        "repo_owner": "facebook",
+        "repo_name": "react"
+      }
+    ],
+    "pagination": { "page": 1, "limit": 20, "total": 312, "pages": 16 }
+  }
+}
+```
+
+---
+
+### GET /api/issues/:id
+
+Returns a single issue by its internal UUID, including repo context.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `id` | Issue UUID |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "repo_id": "uuid",
+    "external_id": "1234",
+    "source": "github",
+    "title": "Fix memory leak in useEffect",
+    "body": "## Description\n...",
+    "state": "open",
+    "labels": [{ "name": "bug", "color": "d73a4a" }],
+    "assignees": [],
+    "author_username": "octocat",
+    "author_avatar_url": "https://...",
+    "github_url": "https://github.com/facebook/react/issues/1234",
+    "sonarqube_type": null,
+    "sonarqube_severity": null,
+    "difficulty_score": 3.5,
+    "difficulty_label": "medium",
+    "complexity_score": null,
+    "churn_score": null,
+    "loc_affected": null,
+    "comment_count": 12,
+    "created_at": "2024-01-01T00:00:00.000Z",
+    "updated_at": "2024-01-02T00:00:00.000Z",
+    "closed_at": null,
+    "repo_full_name": "facebook/react",
+    "repo_language": "JavaScript",
+    "repo_github_url": "https://github.com/facebook/react"
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | id must be a valid UUID |
+| 404 | Issue not found |
+
+---
+
+### POST /api/issues/:id/hint?level=1|2|3
+
+Requests a progressive AI hint for an issue. Hints are cached per user per issue per level.
+
+**Auth required:** Yes
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `id` | Issue UUID |
+
+**Query params**
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `level` | `1` \| `2` \| `3` | Yes | Hint depth — 1 = directional, 2 = approach, 3 = near-solution |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "hint": "Look at how the cleanup function in useEffect handles subscriptions...",
+    "cached": false
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | level must be 1, 2, or 3 |
+| 401 | Unauthorized |
+| 404 | Issue not found |
+
+---
+
+### GET /api/issues/leaderboard
+
+Returns the top 50 users ranked by total points earned from resolving issues.
+
+**Auth required:** No
+
+**Response**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "uuid",
+      "github_username": "octocat",
+      "github_avatar_url": "https://...",
+      "full_name": "John Doe",
+      "branch": "CSE",
+      "year": "SE",
+      "total_points": "450",
+      "issues_resolved": "18"
+    }
+  ]
+}
+```
+
+---
+
+## Error Reference
+
+All error responses follow this shape:
+
+```json
+{
+  "success": false,
+  "error": "Human-readable error message"
+}
+```
+
+Rate limit errors additionally include:
+
+```json
+{
+  "success": false,
+  "error": "GitHub API rate limit exceeded. Retry after 3542s.",
+  "retryAfter": 3542
+}
+```
+
+| HTTP Status | Meaning |
+|-------------|---------|
+| 400 | Bad request / validation failure |
+| 401 | Missing or invalid JWT |
+| 404 | Resource not found |
+| 409 | Conflict (e.g. duplicate UID) |
+| 429 | GitHub API rate limit exceeded |
+| 500 | Internal server error |

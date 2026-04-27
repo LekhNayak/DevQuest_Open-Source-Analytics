@@ -1,0 +1,99 @@
+import { Router, Request, Response } from 'express';
+import { body, validationResult, ValidationChain } from 'express-validator';
+import { pool } from '../db/client';
+import { authenticateJWT } from '../auth/middleware';
+import { signJwt, buildPayload } from '../auth/jwt';
+
+const router = Router();
+
+const VALID_BRANCHES = ['CE', 'CSE', 'EXTC'] as const;
+const VALID_YEARS    = ['FE', 'SE', 'TE', 'BE'] as const;
+
+const onboardingValidators: ValidationChain[] = [
+  body('fullName').trim().notEmpty().withMessage('fullName is required'),
+  body('uid').trim().notEmpty().withMessage('uid is required'),
+  body('branch')
+    .isIn(VALID_BRANCHES)
+    .withMessage(`branch must be one of: ${VALID_BRANCHES.join(', ')}`),
+  body('year')
+    .isIn(VALID_YEARS)
+    .withMessage(`year must be one of: ${VALID_YEARS.join(', ')}`),
+];
+
+// POST /onboarding/complete
+router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: Request, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ success: false, error: errors.array()[0]?.msg });
+    return;
+  }
+
+  const { fullName, uid, branch, year } = req.body as {
+    fullName: string;
+    uid: string;
+    branch: string;
+    year: string;
+  };
+
+  try {
+    const { rows: existing } = await pool.query(
+      'SELECT id FROM users WHERE uid = $1 AND id != $2',
+      [uid, req.user!.userId],
+    );
+
+    if (existing.length > 0) {
+      res.status(409).json({ success: false, error: 'This UID is already registered' });
+      return;
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET full_name        = $1,
+           uid              = $2,
+           branch           = $3,
+           year             = $4,
+           profile_complete = TRUE,
+           updated_at       = NOW()
+       WHERE id = $5
+       RETURNING *`,
+      [fullName, uid, branch, year, req.user!.userId],
+    );
+
+    const token = signJwt(buildPayload(rows[0]));
+
+    res.json({ success: true, data: { token, user: rows[0] } });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// GET /onboarding/status
+router.get('/status', authenticateJWT, async (req: Request, res: Response) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, github_username, github_avatar_url,
+              full_name, uid, branch, year, profile_complete
+       FROM users WHERE id = $1`,
+      [req.user!.userId],
+    );
+
+    if (!rows[0]) {
+      res.status(404).json({ success: false, error: 'User not found' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        profileComplete: rows[0].profile_complete,
+        user: rows[0],
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+export default router;
