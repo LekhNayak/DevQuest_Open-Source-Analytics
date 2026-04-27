@@ -54,7 +54,7 @@ router.get(
          FROM issues i
          JOIN repos r ON r.id = i.repo_id
          WHERE i.state = 'open'
-           AND ($1::varchar IS NULL OR i.difficulty_label = $1)
+           AND ($1::varchar IS NULL OR i.difficulty_label = $1::difficulty_label_enum)
            AND ($2::varchar IS NULL OR i.source::text     = $2)
            AND ($3::varchar IS NULL OR r.language         = $3)
            AND ($4::varchar IS NULL OR i.labels::text ILIKE '%' || $4 || '%')

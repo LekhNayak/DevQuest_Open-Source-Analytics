@@ -15,6 +15,15 @@ The JWT is issued after GitHub OAuth and after onboarding completion.
 - [Auth](#auth)
 - [Onboarding](#onboarding)
 - [Repos](#repos)
+  - [GET /api/repos](#get-apirepos)
+  - [GET /api/repos/search](#get-apireposearch)
+  - [GET /api/repos/watched](#get-apireposwatched)
+  - [POST /api/repos/watch](#post-apireposwatch)
+  - [DELETE /api/repos/watch/:repoId](#delete-apireposwatchrepoid)
+  - [GET /api/repos/:owner/:repo](#get-apireposownerrepo)
+  - [GET /api/repos/:owner/:repo/issues](#get-apireposownerrepoissues)
+  - [GET /api/repos/:owner/:repo/contributors](#get-apireposownerrepocontributors)
+  - [GET /api/repos/:owner/:repo/activity](#get-apireposownerrepoactivity)
 - [Issues](#issues)
 - [Hints](#hints)
 
@@ -327,9 +336,12 @@ Returns all repos the authenticated user is watching.
 
 ---
 
+
 ### GET /api/repos/:owner/:repo
 
-Returns full repo details including language breakdown and top contributors.
+Returns full repo details including language breakdown and top contributors.  
+On cache miss (repo not yet in DB): fetches metadata from GitHub, upserts it, then returns. Languages and contributors will be empty arrays until the background sync completes.  
+Always queues a background BullMQ job to sync and score issues (deduplicated — only one job per repo runs at a time).
 
 **Auth required:** No
 
@@ -353,17 +365,13 @@ Returns full repo details including language breakdown and top contributors.
     "language": "JavaScript",
     "stars": 228000,
     "forks": 46700,
-    "watchers": 6700,
     "open_issues_count": 900,
-    "license": "MIT",
     "topics": ["ui"],
-    "default_branch": "main",
-    "homepage": "https://react.dev",
     "github_url": "https://github.com/facebook/react",
     "readme_content": "# React\n...",
+    "sonarqube_cache_valid": false,
     "languages": [
-      { "language": "JavaScript", "bytes": 1200000, "percentage": 87.5 },
-      { "language": "TypeScript", "bytes": 171428, "percentage": 12.5 }
+      { "language": "JavaScript", "bytes": 1200000, "percentage": 87.5 }
     ],
     "contributors": [
       { "github_username": "gaearon", "github_avatar_url": "https://...", "contributions": 2840 }
@@ -376,42 +384,8 @@ Returns full repo details including language breakdown and top contributors.
 
 | Status | Error |
 |--------|-------|
-| 404 | Repo not found — try syncing it first |
-
----
-
-### POST /api/repos/:owner/:repo/sync
-
-Fetches the latest data from GitHub and upserts it into the database.  
-Syncs: repo metadata, languages, contributors, README, and open issues.
-
-**Auth required:** Yes
-
-**Path params**
-
-| Param | Description |
-|-------|-------------|
-| `owner` | GitHub owner login |
-| `repo` | Repository name |
-
-**Response**
-```json
-{
-  "success": true,
-  "data": {
-    "repoId": "uuid",
-    "message": "facebook/react synced"
-  }
-}
-```
-
-**Error responses**
-
-| Status | Error |
-|--------|-------|
-| 401 | Unauthorized |
-| 429 | GitHub rate limit exceeded (includes `retryAfter`) |
-| 500 | Internal server error |
+| 404 | Repo not found |
+| 429 | GitHub rate limit exceeded |
 
 ---
 
@@ -466,17 +440,46 @@ Returns open issues for a specific repo stored in the database.
 
 ---
 
-### POST /api/repos/:owner/:repo/watch
+### GET /api/repos/:owner/:repo/contributors
 
-Adds a repo to the authenticated user's watch list.
+Returns the contributor list for a repo from the database, sorted by commit count descending.
 
-**Auth required:** Yes
+**Auth required:** No
 
 **Response**
 ```json
 {
   "success": true,
-  "data": { "message": "Repo watched" }
+  "data": [
+    {
+      "github_username": "gaearon",
+      "github_avatar_url": "https://avatars.githubusercontent.com/...",
+      "contributions": 2840
+    }
+  ]
+}
+```
+
+---
+
+### GET /api/repos/:owner/:repo/activity
+
+Returns weekly commit activity for the past 52 weeks (from GitHub API, Redis-cached 1 hr).  
+GitHub returns a `202 Accepted` while stats are being computed — in that case `data` is an empty array; retry after a few seconds.
+
+**Auth required:** No
+
+**Response**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "week": 1704067200,
+      "days": [0, 2, 5, 3, 1, 4, 0],
+      "total": 15
+    }
+  ]
 }
 ```
 
@@ -484,15 +487,52 @@ Adds a repo to the authenticated user's watch list.
 
 | Status | Error |
 |--------|-------|
-| 404 | Repo not found |
+| 429 | GitHub rate limit exceeded |
+
+--- 
+
+### POST /api/repos/watch
+
+Adds a repo to the authenticated user's watch list. Returns the full updated watch list.  
+The repo must already exist in the database (access it via `GET /api/repos/:owner/:repo` first to auto-sync it).
+
+**Auth required:** Yes
+
+**Request body**
+```json
+{ "owner": "facebook", "repo": "react" }
+```
+
+**Validation**
+
+| Field | Rules |
+|-------|-------|
+| `owner` | Non-empty string |
+| `repo` | Non-empty string |
+
+**Response** — returns updated watch list (same shape as `GET /api/repos/watched`)
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | owner is required / repo is required |
+| 401 | Unauthorized |
+| 404 | Repo not found in database — sync it first |
 
 ---
 
-### DELETE /api/repos/:owner/:repo/watch
+### DELETE /api/repos/watch/:repoId
 
-Removes a repo from the authenticated user's watch list.
+Removes a repo from the authenticated user's watch list using the repo's internal UUID.
 
 **Auth required:** Yes
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `repoId` | Repo UUID (from `id` field in any repo response) |
 
 **Response**
 ```json
@@ -501,6 +541,13 @@ Removes a repo from the authenticated user's watch list.
   "data": { "message": "Repo unwatched" }
 }
 ```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | repoId must be a valid UUID |
+| 401 | Unauthorized |
 
 ---
 

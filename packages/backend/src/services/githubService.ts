@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosResponseHeaders, RawAxiosResponseHeaders } from 'axios';
 import { getRedis } from '../lib/redis';
+import { log } from '../lib/logger';
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
@@ -204,10 +205,7 @@ class GitHubService {
     }
 
     if (remaining < 100) {
-      console.warn(
-        `[GitHub] Rate limit low: ${remaining}/${limit} remaining. ` +
-        `Resets at ${new Date(reset * 1000).toISOString()}`,
-      );
+      log.warn('GITHUB', `Rate limit low: ${remaining}/${limit} — resets at ${new Date(reset * 1000).toISOString()}`);
     }
   }
 
