@@ -16,6 +16,7 @@ The JWT is issued after GitHub OAuth and after onboarding completion.
 - [Onboarding](#onboarding)
 - [Repos](#repos)
 - [Issues](#issues)
+- [Hints](#hints)
 
 ---
 
@@ -613,7 +614,9 @@ Returns a single issue by its internal UUID, including repo context.
 
 ### POST /api/issues/:id/hint?level=1|2|3
 
-Requests a progressive AI hint for an issue. Hints are cached per user per issue per level.
+Requests a progressive AI hint for an issue (Grok API).  
+Hints are generated **once per (issue, level)** across all users — the first request triggers the Grok call, every subsequent request (any user) returns the stored text.  
+Each user's access is still tracked individually for the sequential level check.
 
 **Auth required:** Yes
 
@@ -627,7 +630,7 @@ Requests a progressive AI hint for an issue. Hints are cached per user per issue
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `level` | `1` \| `2` \| `3` | Yes | Hint depth — 1 = directional, 2 = approach, 3 = near-solution |
+| `level` | `1` \| `2` \| `3` | Yes | Hint depth — 1 = what is it, 2 = where to look, 3 = how to fix |
 
 **Response**
 ```json
@@ -674,6 +677,122 @@ Returns the top 50 users ranked by total points earned from resolving issues.
   ]
 }
 ```
+
+---
+
+## Hints
+
+Progressive AI hints powered by Grok (`grok-3`).  
+Hints are generated **once per (issue, level)** across all users and stored in the database — the Grok API is never called twice for the same issue and level.  
+Users must request levels in order: level 2 requires level 1 to have been requested first, level 3 requires level 2.
+
+All hint routes require authentication.
+
+---
+
+### POST /api/hints/:issueId/1
+
+Generates or retrieves hint level 1 — explains what the issue is and why it matters. No fix direction, no code.
+
+**Auth required:** Yes
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `issueId` | Issue UUID |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "hintLevel": 1,
+    "text": "This issue is a null-pointer dereference that occurs when...",
+    "cached": false
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | issueId must be a valid UUID |
+| 401 | Unauthorized |
+| 404 | Issue not found |
+
+---
+
+### POST /api/hints/:issueId/2
+
+Generates or retrieves hint level 2 — tells the student which file and code area to look at, and what concept is involved. No solution.
+
+**Auth required:** Yes  
+**Requires:** Level 1 must have been requested first.
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `issueId` | Issue UUID |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "hintLevel": 2,
+    "text": "Look at the handleSubmit function in src/components/Form.tsx. The issue is related to how async state updates are batched...",
+    "cached": true
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | issueId must be a valid UUID |
+| 401 | Unauthorized |
+| 403 | You must request hint level 1 before level 2 |
+| 404 | Issue not found |
+
+---
+
+### POST /api/hints/:issueId/3
+
+Generates or retrieves hint level 3 — gives a concrete fix direction with optional pseudocode or a short snippet.
+
+**Auth required:** Yes  
+**Requires:** Levels 1 and 2 must have been requested first.
+
+**Path params**
+
+| Param | Description |
+|-------|-------------|
+| `issueId` | Issue UUID |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "hintLevel": 3,
+    "text": "Wrap the setState call in a useEffect cleanup to cancel the async operation: `if (!cancelled) setState(data)`. Declare a `let cancelled = false` at the top of the effect and set it to true in the cleanup return.",
+    "cached": false
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | issueId must be a valid UUID |
+| 401 | Unauthorized |
+| 403 | You must request hint level 2 before level 3 |
+| 404 | Issue not found |
 
 ---
 

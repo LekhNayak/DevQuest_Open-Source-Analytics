@@ -1,0 +1,131 @@
+import OpenAI from 'openai';
+import { getRedis } from '../lib/redis';
+
+// ─── Grok client ─────────────────────────────────────────────────────────────
+
+const grok = new OpenAI({
+  apiKey:  process.env.GROK_API_KEY,
+  baseURL: 'https://api.x.ai/v1',
+});
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export interface HintIssueData {
+  title:                string;
+  source:               'github' | 'sonarqube';
+  body:                 string | null;
+  sonarqube_type?:      string | null;
+  sonarqube_file?:      string | null;
+  sonarqube_component?: string | null;
+}
+
+// ─── Prompt builders ─────────────────────────────────────────────────────────
+
+function issueContext(issue: HintIssueData): string {
+  return [
+    `Type: ${issue.sonarqube_type ?? 'GitHub Issue'}`,
+    `Title: ${issue.title}`,
+    `File: ${issue.sonarqube_file ?? 'N/A'}`,
+    `Details: ${issue.body ?? issue.sonarqube_component ?? 'No details provided'}`,
+  ].join('\n');
+}
+
+const MENTOR_BASE =
+  'You are a helpful coding mentor for college students learning open source contribution. ' +
+  'Explain code issues in plain, friendly English.';
+
+function buildMessages(
+  issue: HintIssueData,
+  level: 1 | 2 | 3,
+): OpenAI.Chat.ChatCompletionMessageParam[] {
+  const ctx = issueContext(issue);
+
+  if (level === 1) {
+    return [
+      {
+        role:    'system',
+        content: `${MENTOR_BASE} Be concise (max 3 sentences). No code snippets.`,
+      },
+      {
+        role:    'user',
+        content:
+          `Explain this issue to a student:\n${ctx}\n` +
+          'Explain what it is and why it matters. Do not tell them how to fix it.',
+      },
+    ];
+  }
+
+  if (level === 2) {
+    return [
+      {
+        role:    'system',
+        content:
+          `${MENTOR_BASE} Max 4 sentences. You may mention file names ` +
+          'and function names but NO code fixes.',
+      },
+      {
+        role:    'user',
+        content:
+          `A student wants to fix this issue:\n${ctx}\n` +
+          'Tell them which file to look at, what part of the code, ' +
+          'and what concept is involved. Do not give the solution.',
+      },
+    ];
+  }
+
+  // level === 3
+  return [
+    {
+      role:    'system',
+      content:
+        `${MENTOR_BASE} You may now include a small pseudocode or code direction. ` +
+        'Max 6 sentences.',
+    },
+    {
+      role:    'user',
+      content:
+        `The student has looked at the code and needs a fix direction:\n${ctx}\n` +
+        'Give them a concrete direction on how to fix it. ' +
+        'You can include a short code snippet if it helps.',
+    },
+  ];
+}
+
+// ─── Public API ───────────────────────────────────────────────────────────────
+
+const HINT_TTL = 7 * 24 * 60 * 60; // 7 days
+
+export async function generateHint(
+  issue:     HintIssueData,
+  issueId:   string,
+  hintLevel: 1 | 2 | 3,
+): Promise<{ text: string; cached: boolean }> {
+  const cacheKey = `hint:${issueId}:${hintLevel}`;
+
+  // Check Redis cache first
+  try {
+    const redis = await getRedis();
+    const hit   = await redis.get(cacheKey);
+    if (hit) return { text: hit, cached: true };
+  } catch {
+    // Redis unavailable — fall through to Grok
+  }
+
+  const response = await grok.chat.completions.create({
+    model:      'grok-3',
+    messages:   buildMessages(issue, hintLevel),
+    max_tokens: 300,
+  });
+
+  const text = response.choices[0]?.message?.content ?? '';
+
+  // Store in Redis — best-effort, never block the response
+  try {
+    const redis = await getRedis();
+    await redis.setEx(cacheKey, HINT_TTL, text);
+  } catch {
+    // ignore
+  }
+
+  return { text, cached: false };
+}

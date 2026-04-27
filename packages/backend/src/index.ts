@@ -13,6 +13,7 @@ import authRouter        from './routes/auth';
 import onboardingRouter  from './routes/onboarding';
 import reposRouter       from './routes/repos';
 import issuesRouter      from './routes/issues';
+import hintsRouter       from './routes/hints';
 
 const app = express();
 const PORT = process.env.PORT ?? 3000;
@@ -32,6 +33,7 @@ app.use('/api/auth',        authRouter);
 app.use('/api/onboarding',  onboardingRouter);
 app.use('/api/repos',       reposRouter);
 app.use('/api/issues',      issuesRouter);
+app.use('/api/hints',       hintsRouter);
 
 app.get('/api/health', (_req, res) => {
   res.json({ success: true, data: { status: 'ok', college: process.env.COLLEGE_NAME } });
