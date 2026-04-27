@@ -26,6 +26,13 @@ The JWT is issued after GitHub OAuth and after onboarding completion.
   - [GET /api/repos/:owner/:repo/activity](#get-apireposownerrepoactivity)
 - [Issues](#issues)
 - [Hints](#hints)
+- [Leaderboard](#leaderboard)
+  - [GET /api/leaderboard/overall](#get-apileaderboardoverall)
+  - [GET /api/leaderboard/branch/:branch](#get-apileaderboardbranchbranch)
+  - [GET /api/leaderboard/year/:year](#get-apileaderboardyearyear)
+  - [GET /api/leaderboard/branch/:branch/year/:year](#get-apileaderboardbranchbranchyearyear)
+  - [GET /api/leaderboard/my-rank](#get-apileaderboardmy-rank)
+  - [POST /api/leaderboard/resolve](#post-apileaderboardresolve)
 
 ---
 
@@ -700,32 +707,6 @@ Each user's access is still tracked individually for the sequential level check.
 
 ---
 
-### GET /api/issues/leaderboard
-
-Returns the top 50 users ranked by total points earned from resolving issues.
-
-**Auth required:** No
-
-**Response**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "uuid",
-      "github_username": "octocat",
-      "github_avatar_url": "https://...",
-      "full_name": "John Doe",
-      "branch": "CSE",
-      "year": "SE",
-      "total_points": "450",
-      "issues_resolved": "18"
-    }
-  ]
-}
-```
-
----
 
 ## Hints
 
@@ -839,6 +820,203 @@ Generates or retrieves hint level 3 — gives a concrete fix direction with opti
 | 400 | issueId must be a valid UUID |
 | 401 | Unauthorized |
 | 403 | You must request hint level 2 before level 3 |
+| 404 | Issue not found |
+
+---
+
+## Leaderboard
+
+Points are awarded when a user self-reports resolving an issue (honour system for MVP — no PR verification).
+
+| Difficulty | Points |
+|------------|--------|
+| easy       | 10     |
+| medium     | 25     |
+| hard       | 50     |
+| expert     | 100    |
+
+All leaderboard list responses are paginated and return only users with `profile_complete = true`.
+
+---
+
+### GET /api/leaderboard/overall
+
+All users ranked by total points, highest first.
+
+**Auth required:** No
+
+**Query params**
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `page` | integer ≥ 1 | Page number (default: 1) |
+| `limit` | integer 1–100 | Results per page (default: 20) |
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "entries": [
+      {
+        "rank": 1,
+        "full_name": "John Doe",
+        "uid": "2K22/CO/101",
+        "branch": "CSE",
+        "year": "TE",
+        "github_username": "johndoe",
+        "github_avatar_url": "https://avatars.githubusercontent.com/...",
+        "total_points": 350,
+        "issues_resolved": 9,
+        "breakdown": { "easy": 3, "medium": 4, "hard": 2, "expert": 0 }
+      }
+    ],
+    "total": 120,
+    "page": 1,
+    "totalPages": 6
+  }
+}
+```
+
+---
+
+### GET /api/leaderboard/branch/:branch
+
+Users in a specific branch, ranked by total points.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Values |
+|-------|--------|
+| `branch` | `CE` \| `CSE` \| `EXTC` |
+
+**Query params:** `page`, `limit` (same as overall)
+
+**Response:** Same shape as overall — entries ranked within the branch.
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | branch must be one of: CE, CSE, EXTC |
+
+---
+
+### GET /api/leaderboard/year/:year
+
+Users in a specific academic year, ranked by total points.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Values |
+|-------|--------|
+| `year` | `FE` \| `SE` \| `TE` \| `BE` |
+
+**Query params:** `page`, `limit` (same as overall)
+
+**Response:** Same shape as overall — entries ranked within the year.
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | year must be one of: FE, SE, TE, BE |
+
+---
+
+### GET /api/leaderboard/branch/:branch/year/:year
+
+Users in a specific branch **and** year, ranked by total points. E.g. all CSE TE students.
+
+**Auth required:** No
+
+**Path params**
+
+| Param | Values |
+|-------|--------|
+| `branch` | `CE` \| `CSE` \| `EXTC` |
+| `year` | `FE` \| `SE` \| `TE` \| `BE` |
+
+**Query params:** `page`, `limit` (same as overall)
+
+**Response:** Same shape as overall.
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | branch must be one of: CE, CSE, EXTC |
+| 400 | year must be one of: FE, SE, TE, BE |
+
+---
+
+### GET /api/leaderboard/my-rank
+
+Returns the authenticated user's rank across all four leaderboard views simultaneously.
+
+**Auth required:** Yes
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "overall":    { "rank": 14, "total": 120 },
+    "branch":     { "rank": 5,  "total": 42, "branch": "CSE" },
+    "year":       { "rank": 3,  "total": 30, "year": "TE" },
+    "branchYear": { "rank": 2,  "total": 12 }
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 401 | Unauthorized |
+
+---
+
+### POST /api/leaderboard/resolve
+
+Marks an issue as resolved by the authenticated user and awards points.  
+Idempotent — resolving the same issue twice does not award points a second time.  
+Returns the awarded points and the user's updated ranks across all views.
+
+**Auth required:** Yes
+
+**Request body**
+```json
+{ "issueId": "uuid" }
+```
+
+**Response**
+```json
+{
+  "success": true,
+  "data": {
+    "points_earned": 25,
+    "already_resolved": false,
+    "ranks": {
+      "overall":    { "rank": 11, "total": 120 },
+      "branch":     { "rank": 4,  "total": 42, "branch": "CSE" },
+      "year":       { "rank": 2,  "total": 30, "year": "TE" },
+      "branchYear": { "rank": 1,  "total": 12 }
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | Error |
+|--------|-------|
+| 400 | issueId is required |
+| 401 | Unauthorized |
 | 404 | Issue not found |
 
 ---
