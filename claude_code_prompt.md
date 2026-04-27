@@ -16,7 +16,7 @@ real GitHub repo data, runs on-demand SonarQube scans, scores every
 issue by difficulty (Easy / Medium / Hard / Expert), and shows a
 3-level AI hint system. Contributors are ranked on a college,
 country, and global leaderboard.
-
+  
 ---
 
 ## TECH STACK (NON-NEGOTIABLE)
