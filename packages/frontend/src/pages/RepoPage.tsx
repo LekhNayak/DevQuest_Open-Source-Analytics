@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users } from 'lucide-react';
+import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users, Github, ChevronLeft, ChevronRight as ChevronRightIcon } from 'lucide-react';
 import { getRepo, getRepoIssues, triggerScan } from '../api/repos';
 import {
   IssueRow, DifficultyBadge, Button, EmptyState, LanguageBar, Avatar,
@@ -12,13 +12,15 @@ import type { DifficultyLabel } from '../types';
 
 const DIFFICULTIES: DifficultyLabel[] = ['easy', 'medium', 'hard', 'expert'];
 
-type Tab = 'issues' | 'contributors';
+type Tab = 'github' | 'sonarqube' | 'contributors';
 
 export default function RepoPage() {
   const { owner, name } = useParams<{ owner: string; name: string }>();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<Tab>('issues');
+  const [tab, setTab] = useState<Tab>('github');
   const [diffFilter, setDiffFilter] = useState<DifficultyLabel | ''>('');
+  const [githubPage, setGithubPage] = useState(1);
+  const [sonarPage, setSonarPage] = useState(1);
 
   const repoKey = ['repo', owner, name];
 
@@ -34,10 +36,16 @@ export default function RepoPage() {
       : 'Repository — DevQuest';
   }, [repo]);
 
-  const { data: issuesData, isLoading: issuesLoading } = useQuery({
-    queryKey: ['issues', owner, name, diffFilter],
-    queryFn: () => getRepoIssues(owner!, name!, { difficulty: diffFilter || undefined }),
-    enabled: !!owner && !!name && tab === 'issues',
+  const { data: githubIssuesData, isLoading: githubIssuesLoading } = useQuery({
+    queryKey: ['issues', owner, name, 'github', githubPage],
+    queryFn: () => getRepoIssues(owner!, name!, { source: 'github', page: githubPage, limit: 15 }),
+    enabled: !!owner && !!name && tab === 'github',
+  });
+
+  const { data: sonarIssuesData, isLoading: sonarIssuesLoading } = useQuery({
+    queryKey: ['issues', owner, name, 'sonarqube', sonarPage, diffFilter],
+    queryFn: () => getRepoIssues(owner!, name!, { source: 'sonarqube', difficulty: diffFilter || undefined, page: sonarPage, limit: 15 }),
+    enabled: !!owner && !!name && tab === 'sonarqube',
   });
 
   const scanMutation = useMutation({
@@ -52,7 +60,7 @@ export default function RepoPage() {
     return (
       <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6">
         <SkeletonRepoBanner />
-        <div className="bg-gh-canvas border border-gh-border rounded-md overflow-hidden">
+        <div className="bg-white border-[3px] border-black rounded-[12px] overflow-hidden">
           {Array.from({ length: 6 }).map((_, i) => <SkeletonIssueRow key={i} />)}
         </div>
       </main>
@@ -70,8 +78,11 @@ export default function RepoPage() {
     );
   }
 
-  const issues = issuesData?.issues ?? [];
-  const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#8b949e') : null;
+  const githubIssues = githubIssuesData?.issues ?? [];
+  const githubPagination = githubIssuesData?.pagination;
+  const sonarIssues = sonarIssuesData?.issues ?? [];
+  const sonarPagination = sonarIssuesData?.pagination;
+  const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
 
   const languages = repo.languages?.map((l) => ({
     language: l.language,
@@ -82,34 +93,34 @@ export default function RepoPage() {
   return (
     <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1 text-sm text-gh-muted mb-5">
-        <Link to="/" className="hover:text-gh-text transition-colors">Repositories</Link>
+      <nav className="flex items-center gap-1 text-sm font-bold text-gray-500 mb-5">
+        <Link to="/" className="hover:text-black transition-colors">Repositories</Link>
         <ChevronRight className="h-4 w-4" />
-        <span className="text-gh-text font-medium">{repo.full_name}</span>
+        <span className="text-black font-bold">{repo.full_name}</span>
       </nav>
 
       {/* Header */}
-      <div className="bg-gh-canvas border border-gh-border rounded-md p-5 mb-4">
+      <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-5 mb-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
             <Avatar src={`https://github.com/${repo.owner}.png`} username={repo.owner} size="lg" />
             <div>
-              <h1 className="text-lg font-semibold text-gh-text">{repo.full_name}</h1>
+              <h1 className="text-lg font-black text-black font-display">{repo.full_name}</h1>
               {repo.description && (
-                <p className="text-sm text-gh-muted mt-0.5 max-w-xl">{repo.description}</p>
+                <p className="text-sm text-gray-500 mt-0.5 max-w-xl font-body">{repo.description}</p>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             <a href={repo.github_url} target="_blank" rel="noreferrer">
-              <Button variant="secondary" size="sm">
+              <Button variant="white" size="sm">
                 <ExternalLink className="h-3.5 w-3.5" />
                 GitHub
               </Button>
             </a>
             <Button
-              variant="secondary"
+              variant="white"
               size="sm"
               loading={scanMutation.isPending}
               onClick={() => scanMutation.mutate()}
@@ -121,32 +132,34 @@ export default function RepoPage() {
         </div>
 
         {/* Meta */}
-        <div className="flex items-center gap-4 mt-4 text-sm text-gh-muted flex-wrap">
+        <div className="flex items-center gap-3 mt-4 text-sm font-bold text-black flex-wrap">
           {langColor && (
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full" style={{ backgroundColor: langColor }} />
+            <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
+              <span className="h-3 w-3 rounded-full border border-black" style={{ backgroundColor: langColor }} />
               {repo.language}
             </span>
           )}
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
             <Star className="h-4 w-4" /> {repo.stars.toLocaleString()}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
             <GitFork className="h-4 w-4" /> {repo.forks.toLocaleString()}
           </span>
-          <span>{repo.open_issues_count} open issues</span>
+          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-brand text-black">
+            {repo.open_issues_count} open issues
+          </span>
         </div>
 
         {/* Language bar */}
         {languages.length > 0 && (
-          <div className="mt-4 pt-4 border-t border-gh-border">
+          <div className="mt-4 pt-4 border-t-2 border-black">
             <LanguageBar languages={languages} />
           </div>
         )}
       </div>
 
       {scanMutation.isSuccess && (
-        <div className="mb-4 px-4 py-2.5 bg-[#3fb95020] border border-[#3fb95040] rounded-md text-sm text-gh-green">
+        <div className="mb-4 px-4 py-3 bg-white border-2 border-black rounded-[12px] neo-shadow-sm text-sm font-bold text-black">
           {scanMutation.data.cached
             ? 'Returned cached SonarQube results.'
             : `Scan complete — ${scanMutation.data.issues.length} issues found.`}
@@ -154,41 +167,102 @@ export default function RepoPage() {
       )}
 
       {scanMutation.isError && (
-        <div className="mb-4 px-4 py-2.5 bg-[#f8514920] border border-[#f8514940] rounded-md text-sm text-[#f85149]">
+        <div className="mb-4 px-4 py-3 bg-white border-2 border-black rounded-[12px] neo-shadow-sm text-sm font-bold text-black">
           Scan failed. Please try again.
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex gap-0 border-b border-gh-border mb-0">
-        {(['issues', 'contributors'] as const).map((t) => (
+      <div className="flex gap-0 border-b-2 border-black mb-0">
+        {([
+          { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: githubPagination?.total },
+          { key: 'sonarqube', icon: <Shield className="h-4 w-4" />, label: 'SonarQube', count: undefined },
+          { key: 'contributors', icon: <Users className="h-4 w-4" />, label: 'Contributors', count: undefined },
+        ] as const).map(({ key, icon, label, count }) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors capitalize ${
-              tab === t
-                ? 'border-gh-orange text-gh-text'
-                : 'border-transparent text-gh-muted hover:text-gh-text hover:border-gh-border'
+            key={key}
+            onClick={() => setTab(key)}
+            role="tab"
+            aria-selected={tab === key}
+            className={`flex items-center gap-2 px-5 py-3 text-sm border-b-4 -mb-px transition-colors ${
+              tab === key
+                ? 'border-brand text-brand font-black bg-white'
+                : 'border-transparent text-gray-500 font-bold hover:text-black hover:bg-surface'
             }`}
           >
-            {t === 'contributors' && <Users className="h-4 w-4" />}
-            {t}
+            {icon}
+            {label}
+            {count !== undefined && (
+              <span className="ml-1 px-2 py-0.5 text-xs font-black bg-brand text-black rounded-full border border-black">
+                {count}
+              </span>
+            )}
           </button>
         ))}
       </div>
 
-      {/* Issues panel */}
-      {tab === 'issues' && (
-        <div className="bg-gh-canvas border border-gh-border rounded-b-md rounded-tr-md overflow-hidden">
-          {/* Filters */}
-          <div className="flex items-center gap-2 px-4 py-3 border-b border-gh-border bg-gh-bg flex-wrap">
-            <span className="text-xs text-gh-muted">Difficulty:</span>
+      {/* GitHub Issues panel */}
+      {tab === 'github' && (
+        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo rounded-tr-neo overflow-hidden">
+          {githubIssuesLoading ? (
+            <div>
+              {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
+            </div>
+          ) : githubIssues.length === 0 ? (
+            <EmptyState
+              icon={<Github className="h-5 w-5" />}
+              title="No GitHub issues found"
+              description="No open GitHub issues are synced for this repo yet."
+            />
+          ) : (
+            <>
+              <div>
+                {githubIssues.map((issue) => (
+                  <IssueRow key={issue.id} issue={issue} repoOwner={owner!} repoName={name!} />
+                ))}
+              </div>
+              {githubPagination && githubPagination.pages > 1 && (
+                <div className="flex items-center justify-between px-4 py-3 border-t-2 border-black bg-surface">
+                  <span className="text-xs font-bold text-gray-500">
+                    Page {githubPagination.page} of {githubPagination.pages} — {githubPagination.total} issues
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={githubPage === 1}
+                      onClick={() => setGithubPage((p) => p - 1)}
+                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      disabled={githubPage >= githubPagination.pages}
+                      onClick={() => setGithubPage((p) => p + 1)}
+                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      aria-label="Next page"
+                    >
+                      <ChevronRightIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* SonarQube panel */}
+      {tab === 'sonarqube' && (
+        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo rounded-tr-neo overflow-hidden">
+          {/* Difficulty filters */}
+          <div className="flex items-center gap-2 px-4 py-3 border-b-2 border-black bg-surface flex-wrap">
+            <span className="text-xs font-bold text-gray-500">Difficulty:</span>
             <button
-              onClick={() => setDiffFilter('')}
-              className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
+              onClick={() => { setDiffFilter(''); setSonarPage(1); }}
+              className={`px-3 py-1 text-xs rounded-full border-2 font-bold neo-shadow-sm transition-colors ${
                 diffFilter === ''
-                  ? 'bg-gh-blue border-gh-blue text-white'
-                  : 'border-gh-border text-gh-muted hover:text-gh-text'
+                  ? 'bg-brand text-black border-black'
+                  : 'bg-white text-black border-black hover:bg-surface'
               }`}
             >
               All
@@ -196,7 +270,7 @@ export default function RepoPage() {
             {DIFFICULTIES.map((d) => (
               <button
                 key={d}
-                onClick={() => setDiffFilter(d)}
+                onClick={() => { setDiffFilter(d); setSonarPage(1); }}
                 className={`transition-opacity ${diffFilter !== '' && diffFilter !== d ? 'opacity-50' : ''}`}
               >
                 <DifficultyBadge label={d} />
@@ -204,29 +278,56 @@ export default function RepoPage() {
             ))}
           </div>
 
-          {issuesLoading ? (
-            <div className="divide-y divide-gh-border">
+          {sonarIssuesLoading ? (
+            <div>
               {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
             </div>
-          ) : issues.length === 0 ? (
+          ) : sonarIssues.length === 0 ? (
             <EmptyState
-              icon={<Star className="h-5 w-5" />}
-              title="No issues found"
-              description={diffFilter ? `No ${diffFilter} issues in this repo.` : 'No open issues in this repo yet.'}
+              icon={<Shield className="h-5 w-5" />}
+              title="No SonarQube issues"
+              description={diffFilter ? `No ${diffFilter} issues found.` : 'Run a SonarQube scan to find code quality issues.'}
             />
           ) : (
-            <div className="divide-y divide-gh-border">
-              {issues.map((issue) => (
-                <IssueRow key={issue.id} issue={issue} repoOwner={owner!} repoName={name!} />
-              ))}
-            </div>
+            <>
+              <div>
+                {sonarIssues.map((issue) => (
+                  <IssueRow key={issue.id} issue={issue} repoOwner={owner!} repoName={name!} />
+                ))}
+              </div>
+              {sonarPagination && sonarPagination.pages > 1 && (
+                <div className="flex items-center justify-between px-4 py-3 border-t-2 border-black bg-surface">
+                  <span className="text-xs font-bold text-gray-500">
+                    Page {sonarPagination.page} of {sonarPagination.pages} — {sonarPagination.total} issues
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={sonarPage === 1}
+                      onClick={() => setSonarPage((p) => p - 1)}
+                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      disabled={sonarPage >= sonarPagination.pages}
+                      onClick={() => setSonarPage((p) => p + 1)}
+                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      aria-label="Next page"
+                    >
+                      <ChevronRightIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
 
       {/* Contributors panel */}
       {tab === 'contributors' && (
-        <div className="bg-gh-canvas border border-gh-border border-t-0 rounded-b-md">
+        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo">
           {(repo.contributors ?? []).length === 0 ? (
             <EmptyState
               icon={<Users className="h-5 w-5" />}
@@ -234,12 +335,12 @@ export default function RepoPage() {
               description="Contributors are loaded when the repo is first synced."
             />
           ) : (
-            <div className="divide-y divide-gh-border">
+            <div>
               {repo.contributors?.map((c) => (
-                <div key={c.github_username} className="flex items-center gap-3 px-4 py-3">
+                <div key={c.github_username} className="flex items-center gap-3 px-4 py-3 border-b-2 border-black last:border-b-0">
                   <Avatar src={c.github_avatar_url} username={c.github_username} size="md" />
-                  <span className="text-sm font-medium text-gh-text flex-1">{c.github_username}</span>
-                  <span className="text-xs text-gh-muted">{c.contributions} commits</span>
+                  <span className="text-sm font-bold text-black flex-1">{c.github_username}</span>
+                  <span className="text-xs font-bold text-gray-500">{c.contributions} commits</span>
                 </div>
               ))}
             </div>

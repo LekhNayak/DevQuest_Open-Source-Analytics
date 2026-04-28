@@ -10,9 +10,9 @@ const ICONS = {
 };
 
 const STYLES = {
-  error:   'border-[#f85149] bg-[#f8514912] text-[#f85149]',
-  success: 'border-[#3fb950] bg-[#3fb95012] text-[#3fb950]',
-  info:    'border-gh-blue  bg-[#388bfd12] text-gh-blue',
+  error:   'border-black text-black',
+  success: 'border-black text-black',
+  info:    'border-brand text-brand',
 };
 
 function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: () => void }) {
@@ -21,12 +21,12 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: () => void
     <div
       role="alert"
       className={cn(
-        'flex items-start gap-3 px-4 py-3 rounded-md border text-sm shadow-lg',
+        'flex items-start gap-3 px-4 py-3 bg-white border-2 neo-shadow rounded-[12px] text-black text-sm',
         STYLES[item.type],
       )}
     >
       <Icon className="h-4 w-4 mt-0.5 flex-shrink-0" />
-      <p className="flex-1 text-gh-text">{item.message}</p>
+      <p className="flex-1 text-black font-body">{item.message}</p>
       <button
         onClick={onDismiss}
         aria-label="Dismiss"

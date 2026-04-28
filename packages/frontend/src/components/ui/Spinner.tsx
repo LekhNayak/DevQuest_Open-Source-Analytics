@@ -1,22 +1,19 @@
 import { cn } from '../../utils/cn';
 
-interface SpinnerProps {
-  size?: 'sm' | 'md' | 'lg';
-  className?: string;
-}
+interface SpinnerProps { size?: 'sm' | 'md' | 'lg'; className?: string; }
 
-const sizeClasses = { sm: 'h-4 w-4', md: 'h-6 w-6', lg: 'h-10 w-10' };
+const sizes = { sm: 'h-4 w-4', md: 'h-6 w-6', lg: 'h-8 w-8' };
 
 export default function Spinner({ size = 'md', className }: SpinnerProps) {
   return (
-    <div
-      className={cn(
-        'animate-spin rounded-full border-2 border-gh-border border-t-gh-blue',
-        sizeClasses[size],
-        className,
-      )}
-      role="status"
+    <svg
+      className={cn('animate-spin text-brand', sizes[size], className)}
+      viewBox="0 0 24 24"
+      fill="none"
       aria-label="Loading"
-    />
+    >
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+    </svg>
   );
 }

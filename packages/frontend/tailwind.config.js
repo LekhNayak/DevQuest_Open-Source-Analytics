@@ -4,23 +4,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        gh: {
-          bg:      '#0d1117',
-          canvas:  '#161b22',
-          overlay: '#21262d',
-          border:  '#30363d',
-          text:    '#e6edf3',
-          muted:   '#8b949e',
-          blue:    '#2f81f7',
-          green:   '#3fb950',
-          red:     '#f85149',
-          yellow:  '#d29922',
-          orange:  '#f0883e',
-        },
+        brand:        '#4F8DF5',
+        'brand-dark': '#3873DD',
+        black:        '#000000',
+        white:        '#FFFFFF',
+        surface:      '#F8F8F8',
+        danger:       '#EF4444',
+        success:      '#22C55E',
+        warning:      '#EAB308',
+        orange:       '#F97316',
+      },
+      boxShadow: {
+        neo:    '4px 4px 0px #000000',
+        'neo-lg': '6px 6px 0px #000000',
+        'neo-sm': '2px 2px 0px #000000',
+      },
+      borderWidth: {
+        neo:       '2px',
+        'neo-thick': '3px',
+      },
+      borderRadius: {
+        neo: '12px',
       },
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Helvetica', 'Arial', 'sans-serif'],
-        mono: ['"SFMono-Regular"', 'Consolas', '"Liberation Mono"', 'Menlo', 'monospace'],
+        display: ['Space Grotesk', 'sans-serif'],
+        body:    ['Inter', 'sans-serif'],
       },
     },
   },

@@ -68,12 +68,12 @@ export default function LanguageBar({ languages, className }: LanguageBarProps) 
       {/* Legend */}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-2">
         {sorted.map(({ language, percentage, color }) => (
-          <div key={language} className="flex items-center gap-1.5 text-xs text-gh-muted">
+          <div key={language} className="flex items-center gap-1.5 text-xs text-gray-500">
             <span
               className="h-2.5 w-2.5 rounded-full flex-shrink-0"
               style={{ backgroundColor: color ?? LANGUAGE_COLORS[language] ?? '#8b949e' }}
             />
-            <span className="text-gh-text font-medium">{language}</span>
+            <span className="text-black font-medium">{language}</span>
             <span>{percentage.toFixed(1)}%</span>
           </div>
         ))}

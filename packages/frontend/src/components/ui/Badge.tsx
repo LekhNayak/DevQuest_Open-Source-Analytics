@@ -1,32 +1,27 @@
 import { cn } from '../../utils/cn';
-import { ReactNode } from 'react';
 
 interface BadgeProps {
-  label?: string;
-  color?: string;  // hex, e.g. '#3fb950'
+  label: string;
+  color?: string;
   size?: 'sm' | 'md';
   className?: string;
-  children?: ReactNode;  // convenience: renders children if label not provided
 }
 
-export default function Badge({ label, color = '#8b949e', size = 'sm', className, children }: BadgeProps) {
-  const text = label ?? (children as string);
-  if (!text) return null;
-
+export default function Badge({ label, color, size = 'md', className }: BadgeProps) {
+  const style = color
+    ? { backgroundColor: color + '22', borderColor: color, color }
+    : {};
   return (
     <span
+      style={style}
       className={cn(
-        'inline-flex items-center rounded-full font-medium border',
-        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-sm',
+        'inline-flex items-center font-bold border rounded-full neo-shadow-sm',
+        size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs',
+        !color && 'bg-gray-50 border-[#000000] text-[#000000]',
         className,
       )}
-      style={{
-        color,
-        backgroundColor: `${color}1a`,
-        borderColor: `${color}40`,
-      }}
     >
-      {text}
+      {label}
     </span>
   );
 }

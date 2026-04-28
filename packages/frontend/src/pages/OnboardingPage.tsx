@@ -16,8 +16,8 @@ interface FormState {
 }
 
 const inputClass =
-  'w-full bg-gh-overlay border border-gh-border rounded-md px-3 py-2 text-sm text-gh-text ' +
-  'placeholder:text-gh-muted focus:outline-none focus:border-gh-blue focus:ring-1 focus:ring-gh-blue transition-colors';
+  'w-full bg-surface border-2 border-black rounded-[12px] px-4 py-2.5 text-sm font-body font-medium ' +
+  'placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand transition-all';
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
@@ -61,11 +61,16 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4">
+    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4 bg-surface">
       <div className="w-full max-w-md">
-        <div className="bg-gh-canvas border border-gh-border rounded-md p-8">
-          <h1 className="text-xl font-bold text-gh-text mb-1">Complete your profile</h1>
-          <p className="text-sm text-gh-muted mb-6">
+        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-8">
+          <div className="h-12 w-12 rounded-[12px] border-2 border-black bg-brand neo-shadow flex items-center justify-center mb-5">
+            <svg viewBox="0 0 20 20" className="h-7 w-7 fill-white">
+              <path d="M10 2L3 7v6l7 5 7-5V7L10 2z" />
+            </svg>
+          </div>
+          <h1 className="text-2xl font-black text-black font-display mb-1">Complete your profile</h1>
+          <p className="text-sm text-gray-500 font-body mb-6">
             Fill in your college details to join the leaderboard.
           </p>
 
@@ -74,7 +79,7 @@ export default function OnboardingPage() {
             className="space-y-4"
           >
             <div>
-              <label className="block text-xs font-medium text-gh-muted mb-1.5">Full name</label>
+              <label className="block text-xs font-black text-black mb-1.5">Full name</label>
               <input
                 type="text"
                 value={form.fullName}
@@ -86,7 +91,7 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gh-muted mb-1.5">College UID</label>
+              <label className="block text-xs font-black text-black mb-1.5">College UID</label>
               <input
                 type="text"
                 value={form.uid}
@@ -98,7 +103,7 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gh-muted mb-1.5">Branch</label>
+              <label className="block text-xs font-black text-black mb-1.5">Branch</label>
               <select
                 value={form.branch}
                 onChange={(e) => handleChange('branch', e.target.value)}
@@ -111,7 +116,7 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gh-muted mb-1.5">Year</label>
+              <label className="block text-xs font-black text-black mb-1.5">Year</label>
               <select
                 value={form.year}
                 onChange={(e) => handleChange('year', e.target.value)}
@@ -124,7 +129,7 @@ export default function OnboardingPage() {
             </div>
 
             {apiError && (
-              <p className="text-xs text-gh-red bg-[#f8514920] border border-[#f8514940] rounded px-3 py-2">
+              <p className="text-xs font-bold text-black bg-gray-50 border-2 border-black rounded-[12px] px-3 py-2">
                 {apiError}
               </p>
             )}

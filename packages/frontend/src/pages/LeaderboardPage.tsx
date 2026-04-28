@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Trophy, Medal } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { getOverall, getBranch, getYear, getBranchYear } from '../api/leaderboard';
 import { Avatar, Badge, EmptyState, SkeletonLeaderboardRow } from '../components/ui';
 import type { LeaderboardEntry, PaginatedLeaderboard } from '../types';
@@ -10,41 +10,57 @@ const YEARS    = ['FE', 'SE', 'TE', 'BE']  as const;
 type BranchVal = typeof BRANCHES[number];
 type YearVal   = typeof YEARS[number];
 
-const RANK_ICON_COLORS = ['#d29922', '#8b949e', '#f0883e'];
 type TabMode = 'overall' | 'branch' | 'year' | 'branch-year';
 
-function EntryRow({ entry }: { entry: LeaderboardEntry }) {
-  const iconColor = RANK_ICON_COLORS[entry.rank - 1];
-  return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-gh-border hover:bg-gh-overlay transition-colors last:border-b-0">
-      {/* Rank */}
-      <div className="w-8 flex-shrink-0 text-center">
-        {entry.rank <= 3 ? (
-          <Medal className="h-4 w-4 mx-auto" style={{ color: iconColor }} />
-        ) : (
-          <span className="text-xs font-mono text-gh-muted">{entry.rank}</span>
-        )}
-      </div>
+const MEDALS = ['🥇', '🥈', '🥉'];
 
-      {/* Avatar + name */}
+function EntryRow({ entry }: { entry: LeaderboardEntry }) {
+  const isTop3 = entry.rank <= 3;
+
+  if (isTop3) {
+    return (
+      <div className="flex items-center gap-4 px-5 py-4 border-b-2 border-black bg-white hover:bg-surface transition-colors last:border-b-0">
+        <div className="w-10 flex-shrink-0 text-center">
+          <span className="text-3xl">{MEDALS[entry.rank - 1]}</span>
+        </div>
+        <Avatar src={entry.github_avatar_url} username={entry.github_username} size="md" />
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-black text-black font-display truncate">
+            {entry.full_name ?? entry.github_username}
+          </p>
+          <p className="text-xs text-gray-500 font-body">@{entry.github_username}</p>
+        </div>
+        <div className="hidden sm:flex items-center gap-1.5">
+          {entry.branch && <Badge label={entry.branch} size="sm" />}
+          {entry.year   && <Badge label={entry.year}   size="sm" />}
+        </div>
+        <div className="text-right flex-shrink-0">
+          <p className="text-xl font-black text-brand">{entry.total_points}</p>
+          <p className="text-xs text-gray-500 font-body">{entry.issues_resolved} solved</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-3 border-b-2 border-black bg-white hover:bg-surface transition-colors last:border-b-0">
+      <div className="w-8 flex-shrink-0 text-center">
+        <span className="text-xs font-black text-gray-400 font-mono">{entry.rank}</span>
+      </div>
       <Avatar src={entry.github_avatar_url} username={entry.github_username} size="sm" />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-gh-text truncate">
+        <p className="text-sm font-bold text-black truncate">
           {entry.full_name ?? entry.github_username}
         </p>
-        <p className="text-xs text-gh-muted">@{entry.github_username}</p>
+        <p className="text-xs text-gray-500">@{entry.github_username}</p>
       </div>
-
-      {/* Branch / Year */}
       <div className="hidden sm:flex items-center gap-1.5">
-        {entry.branch && <Badge label={entry.branch} color="#8b949e" size="sm" />}
-        {entry.year   && <Badge label={entry.year}   color="#8b949e" size="sm" />}
+        {entry.branch && <Badge label={entry.branch} size="sm" />}
+        {entry.year   && <Badge label={entry.year}   size="sm" />}
       </div>
-
-      {/* Score */}
       <div className="text-right flex-shrink-0">
-        <p className="text-sm font-bold text-gh-blue">{entry.total_points}</p>
-        <p className="text-xs text-gh-muted">{entry.issues_resolved} solved</p>
+        <p className="text-sm font-black text-brand">{entry.total_points}</p>
+        <p className="text-xs text-gray-500">{entry.issues_resolved} solved</p>
       </div>
     </div>
   );
@@ -80,10 +96,10 @@ function FilterPill({ label, active, onClick }: { label: string; active: boolean
   return (
     <button
       onClick={onClick}
-      className={`px-3 py-1 text-xs rounded-md border transition-colors ${
+      className={`px-4 py-1.5 text-xs rounded-full border-2 font-bold neo-shadow-sm transition-colors ${
         active
-          ? 'bg-gh-blue border-gh-blue text-white'
-          : 'border-gh-border text-gh-muted hover:text-gh-text hover:border-[#8b949e]'
+          ? 'bg-brand text-black border-black'
+          : 'bg-white text-black border-black hover:bg-surface'
       }`}
     >
       {label}
@@ -111,20 +127,24 @@ export default function LeaderboardPage() {
   return (
     <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
       <div className="flex items-center gap-3 mb-6">
-        <Trophy className="h-6 w-6 text-gh-yellow" />
-        <h1 className="text-xl font-semibold text-gh-text">Leaderboard</h1>
+        <div className="h-10 w-10 rounded-[12px] border-2 border-black bg-warning neo-shadow flex items-center justify-center">
+          <Trophy className="h-5 w-5 text-black" />
+        </div>
+        <h1 className="text-2xl font-black text-black font-display">Leaderboard</h1>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-0 border-b border-gh-border mb-4 overflow-x-auto">
+      <div className="flex gap-0 border-b-2 border-black mb-4 overflow-x-auto">
         {(['overall', 'branch', 'year', 'branch-year'] as const).map((m) => (
           <button
             key={m}
             onClick={() => setMode(m)}
-            className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors ${
+            role="tab"
+            aria-selected={mode === m}
+            className={`px-4 py-2.5 text-sm whitespace-nowrap border-b-4 -mb-px transition-colors ${
               mode === m
-                ? 'border-gh-orange text-gh-text'
-                : 'border-transparent text-gh-muted hover:text-gh-text'
+                ? 'border-brand text-brand font-black bg-white'
+                : 'border-transparent text-gray-500 font-bold hover:text-black'
             }`}
           >
             {m === 'branch-year' ? 'Branch + Year' : m.charAt(0).toUpperCase() + m.slice(1)}
@@ -135,7 +155,7 @@ export default function LeaderboardPage() {
       {/* Filters */}
       {(mode === 'branch' || mode === 'branch-year') && (
         <div className="flex items-center gap-2 mb-3 flex-wrap">
-          <span className="text-xs text-gh-muted">Branch:</span>
+          <span className="text-xs font-bold text-gray-500">Branch:</span>
           {BRANCHES.map((b) => (
             <FilterPill key={b} label={b} active={branch === b} onClick={() => setBranch(b)} />
           ))}
@@ -143,19 +163,19 @@ export default function LeaderboardPage() {
       )}
       {(mode === 'year' || mode === 'branch-year') && (
         <div className="flex items-center gap-2 mb-3 flex-wrap">
-          <span className="text-xs text-gh-muted">Year:</span>
+          <span className="text-xs font-bold text-gray-500">Year:</span>
           {YEARS.map((y) => (
             <FilterPill key={y} label={y} active={year === y} onClick={() => setYear(y)} />
           ))}
         </div>
       )}
 
-      <div className="bg-gh-canvas border border-gh-border rounded-md overflow-hidden">
+      <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow overflow-hidden">
         <LeaderboardTable data={activeData} isLoading={activeLoading} />
       </div>
 
       {activeData && (
-        <p className="text-center text-xs text-gh-muted mt-3">
+        <p className="text-center text-xs font-bold text-gray-400 mt-3">
           {activeData.total.toLocaleString()} participant{activeData.total !== 1 ? 's' : ''}
         </p>
       )}

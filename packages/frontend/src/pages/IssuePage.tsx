@@ -69,7 +69,7 @@ export default function IssuePage() {
 
   if (!issue) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-24 text-center text-gh-muted text-sm">
+      <div className="max-w-4xl mx-auto px-4 py-24 text-center text-gray-500 text-sm font-body">
         Issue not found.
       </div>
     );
@@ -78,20 +78,20 @@ export default function IssuePage() {
   return (
     <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1 text-sm text-gh-muted mb-5 flex-wrap">
-        <Link to="/" className="hover:text-gh-text transition-colors">Repositories</Link>
+      <nav className="text-sm font-bold text-gray-500 flex items-center gap-1 mb-5 flex-wrap">
+        <Link to="/" className="hover:text-black transition-colors">Repositories</Link>
         <ChevronRight className="h-4 w-4" />
-        <Link to={`/repos/${owner}/${name}`} className="hover:text-gh-text transition-colors">
+        <Link to={`/repos/${owner}/${name}`} className="hover:text-black transition-colors">
           {owner}/{name}
         </Link>
         <ChevronRight className="h-4 w-4" />
-        <span className="text-gh-text truncate max-w-xs">Issue</span>
+        <span className="text-black truncate max-w-xs">Issue</span>
       </nav>
 
       {/* Issue header */}
-      <div className="bg-gh-canvas border border-gh-border rounded-md p-5 mb-4">
+      <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-5 mb-4">
         <div className="flex flex-wrap items-start gap-3 mb-3">
-          <h1 className="text-lg font-semibold text-gh-text flex-1">{issue.title}</h1>
+          <h1 className="text-xl font-black text-black font-display flex-1">{issue.title}</h1>
           <div className="flex items-center gap-2">
             {issue.difficulty_label && (
               <DifficultyBadge label={issue.difficulty_label} showPoints />
@@ -99,53 +99,55 @@ export default function IssuePage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-gh-muted flex-wrap mb-4">
+        <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap mb-4 font-body">
           <Badge
             label={issue.source === 'github' ? 'GitHub' : 'SonarQube'}
             color={issue.source === 'github' ? '#8b949e' : '#a97bff'}
           />
           <span>Opened {formatDate(issue.created_at)}</span>
-          {issue.author_username && <span>by <span className="text-gh-text">{issue.author_username}</span></span>}
+          {issue.author_username && (
+            <span>by <span className="font-bold text-black">{issue.author_username}</span></span>
+          )}
           {issue.sonarqube_file && (
-            <code className="font-mono bg-gh-overlay px-1.5 py-0.5 rounded text-[11px]">
+            <code className="font-mono bg-surface border border-black px-1.5 py-0.5 rounded text-[11px] font-bold">
               {issue.sonarqube_file}:{issue.sonarqube_line}
             </code>
           )}
           {issue.github_url && (
-            <a href={issue.github_url} target="_blank" rel="noreferrer" className="text-gh-blue hover:underline">
+            <a href={issue.github_url} target="_blank" rel="noreferrer" className="text-brand font-bold hover:underline">
               View on GitHub →
             </a>
           )}
         </div>
 
         {issue.body ? (
-          <div className="prose prose-sm prose-invert max-w-none text-gh-muted leading-relaxed">
+          <div className="prose prose-sm max-w-none text-gray-600 leading-relaxed">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{issue.body}</ReactMarkdown>
           </div>
         ) : (
-          <p className="text-sm text-gh-muted italic">No description provided.</p>
+          <p className="text-sm text-gray-500 italic font-body">No description provided.</p>
         )}
       </div>
 
       {/* Resolve */}
       {isAuthenticated && (
-        <div className="bg-gh-canvas border border-gh-border rounded-md p-4 mb-4">
+        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-4 mb-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <p className="text-sm font-medium text-gh-text">Mark as resolved</p>
-              <p className="text-xs text-gh-muted mt-0.5">
-                Claim points once you've submitted a PR for this issue.
+              <p className="text-sm font-black text-black font-display">Mark as resolved</p>
+              <p className="text-xs text-gray-500 mt-0.5 font-body">
+                Claim points once you&apos;ve submitted a PR for this issue.
               </p>
             </div>
             {resolveResult ? (
               <div className="flex items-center gap-2 text-sm">
                 {resolveResult.already_resolved ? (
-                  <span className="flex items-center gap-1.5 text-gh-muted">
+                  <span className="flex items-center gap-1.5 font-bold text-gray-500">
                     <AlertCircle className="h-4 w-4" />
                     Already resolved
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-gh-green">
+                  <span className="flex items-center gap-1.5 font-black text-black">
                     <CheckCircle className="h-4 w-4" />
                     +{resolveResult.points_earned} pts earned!
                   </span>
@@ -167,9 +169,9 @@ export default function IssuePage() {
 
       {/* Hints */}
       {isAuthenticated && (
-        <div className="bg-gh-canvas border border-gh-border rounded-md p-5">
-          <h2 className="text-sm font-semibold text-gh-text mb-4 flex items-center gap-2">
-            <Lightbulb className="h-4 w-4 text-gh-yellow" />
+        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-5">
+          <h2 className="text-sm font-black text-black font-display mb-4 flex items-center gap-2">
+            <Lightbulb className="h-4 w-4 text-warning" />
             Hints — unlock progressively
           </h2>
           <div className="space-y-3">
@@ -177,12 +179,12 @@ export default function IssuePage() {
               const hint = hints[level - 1];
               const locked = level > 1 && !hints[level - 2];
               return (
-                <div key={level} className="border border-gh-border rounded-md p-4 bg-gh-bg">
+                <div key={level} className="bg-white border-2 border-black rounded-[12px] p-4 border-l-4 border-l-brand neo-shadow-sm">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-gh-muted">Hint {level}</span>
+                    <span className="text-xs font-black text-black font-display">Hint {level}</span>
                     {!hint && !locked && (
                       <Button
-                        variant="secondary"
+                        variant="primary"
                         size="sm"
                         loading={!!hintLoading[level]}
                         onClick={() => void handleGetHint(level)}
@@ -191,15 +193,15 @@ export default function IssuePage() {
                       </Button>
                     )}
                     {locked && (
-                      <span className="text-xs text-gh-muted opacity-60">
+                      <span className="text-xs font-bold text-gray-400">
                         Unlock hint {level - 1} first
                       </span>
                     )}
                   </div>
                   {hint ? (
-                    <p className="text-sm text-gh-text leading-relaxed">{hint.text}</p>
+                    <p className="text-sm text-black leading-relaxed font-body">{hint.text}</p>
                   ) : !locked ? (
-                    <p className="text-xs text-gh-muted italic">Click reveal to see this hint.</p>
+                    <p className="text-xs text-gray-400 italic font-body">Click reveal to see this hint.</p>
                   ) : null}
                 </div>
               );
@@ -209,8 +211,8 @@ export default function IssuePage() {
       )}
 
       {!isAuthenticated && (
-        <div className="text-center py-8 text-sm text-gh-muted">
-          <Link to="/login" className="text-gh-blue hover:underline">Sign in</Link> to resolve issues and get hints.
+        <div className="text-center py-8 text-sm text-gray-500 font-body">
+          <Link to="/login" className="text-brand font-bold hover:underline">Sign in</Link> to resolve issues and get hints.
         </div>
       )}
     </main>

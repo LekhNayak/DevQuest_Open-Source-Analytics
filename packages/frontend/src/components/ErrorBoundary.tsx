@@ -23,14 +23,16 @@ export default class ErrorBoundary extends React.Component<Props, State> {
       return (
         this.props.fallback ?? (
           <div className="flex flex-col items-center justify-center py-24 px-4 text-center">
-            <AlertCircle className="h-8 w-8 text-[#f85149] mb-3" />
-            <p className="text-gh-text font-semibold mb-1">Something went wrong</p>
-            <p className="text-sm text-gh-muted mb-4 max-w-sm">
+            <div className="h-14 w-14 rounded-[12px] border-2 border-black bg-surface neo-shadow flex items-center justify-center mb-4">
+              <AlertCircle className="h-7 w-7 text-black" />
+            </div>
+            <p className="text-black font-black font-display mb-1">Something went wrong</p>
+            <p className="text-sm text-gray-500 font-body mb-4 max-w-sm">
               {this.state.error?.message ?? 'An unexpected error occurred.'}
             </p>
             <button
               onClick={() => this.setState({ hasError: false, error: undefined })}
-              className="text-sm text-gh-blue hover:underline"
+              className="text-sm font-bold text-brand hover:underline"
             >
               Try again
             </button>
