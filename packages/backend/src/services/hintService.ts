@@ -4,8 +4,8 @@ import { getRedis } from '../lib/redis';
 // ─── Grok client ─────────────────────────────────────────────────────────────
 
 const grok = new OpenAI({
-  apiKey:  process.env.GROQ_API_KEY,
-  baseURL: 'https://api.x.ai/v1',
+  apiKey: process.env.GROQ_API_KEY,
+  baseURL: 'https://api.groq.com/openai/v1',
 });
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ export async function generateHint(
   }
 
   const response = await grok.chat.completions.create({
-    model:      'grok-3',
+    model:      'llama-3.1-8b-instant',
     messages:   buildMessages(issue, hintLevel),
     max_tokens: 300,
   });
