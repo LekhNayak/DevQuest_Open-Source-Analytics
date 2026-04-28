@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users } from 'lucide-react';
 import { getRepo, getRepoIssues, triggerScan } from '../api/repos';
-import { IssueRow, DifficultyBadge, Button, Spinner, EmptyState, LanguageBar, Avatar } from '../components/ui';
+import {
+  IssueRow, DifficultyBadge, Button, EmptyState, LanguageBar, Avatar,
+  SkeletonRepoBanner, SkeletonIssueRow,
+} from '../components/ui';
 import { LANGUAGE_COLORS } from '../components/ui/LanguageBar';
 import type { DifficultyLabel } from '../types';
 
@@ -25,6 +28,12 @@ export default function RepoPage() {
     enabled: !!owner && !!name,
   });
 
+  useEffect(() => {
+    document.title = repo
+      ? `${repo.full_name} — DevQuest`
+      : 'Repository — DevQuest';
+  }, [repo]);
+
   const { data: issuesData, isLoading: issuesLoading } = useQuery({
     queryKey: ['issues', owner, name, diffFilter],
     queryFn: () => getRepoIssues(owner!, name!, { difficulty: diffFilter || undefined }),
@@ -40,7 +49,14 @@ export default function RepoPage() {
   });
 
   if (repoLoading) {
-    return <div className="flex justify-center py-24"><Spinner size="lg" /></div>;
+    return (
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6">
+        <SkeletonRepoBanner />
+        <div className="bg-gh-canvas border border-gh-border rounded-md overflow-hidden">
+          {Array.from({ length: 6 }).map((_, i) => <SkeletonIssueRow key={i} />)}
+        </div>
+      </main>
+    );
   }
 
   if (repoError || !repo) {
@@ -137,6 +153,12 @@ export default function RepoPage() {
         </div>
       )}
 
+      {scanMutation.isError && (
+        <div className="mb-4 px-4 py-2.5 bg-[#f8514920] border border-[#f8514940] rounded-md text-sm text-[#f85149]">
+          Scan failed. Please try again.
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="flex gap-0 border-b border-gh-border mb-0">
         {(['issues', 'contributors'] as const).map((t) => (
@@ -183,7 +205,9 @@ export default function RepoPage() {
           </div>
 
           {issuesLoading ? (
-            <div className="flex justify-center py-12"><Spinner /></div>
+            <div className="divide-y divide-gh-border">
+              {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
+            </div>
           ) : issues.length === 0 ? (
             <EmptyState
               icon={<Star className="h-5 w-5" />}

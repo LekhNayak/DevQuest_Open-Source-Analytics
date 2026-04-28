@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/authStore';
 import { useAuthInit } from './hooks/useAuth';
 import PageLayout from './components/layout/PageLayout';
+import ErrorBoundary from './components/ErrorBoundary';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import OnboardingPage from './pages/OnboardingPage';
@@ -26,15 +27,17 @@ export default function App() {
   return (
     <PageLayout>
       <Routes>
-        <Route path="/"                              element={<HomePage />} />
-        <Route path="/login"                         element={<LoginPage />} />
-        <Route path="/onboarding"                    element={<OnboardingPage />} />
-        <Route path="/repos/:owner/:name"            element={<RepoPage />} />
-        <Route path="/repos/:owner/:name/issues/:id" element={<IssuePage />} />
-        <Route path="/leaderboard"                   element={<LeaderboardPage />} />
-        <Route path="/profile/:username"             element={<ProfilePage />} />
+        <Route path="/"                              element={<ErrorBoundary><HomePage /></ErrorBoundary>} />
+        <Route path="/login"                         element={<ErrorBoundary><LoginPage /></ErrorBoundary>} />
+        <Route path="/onboarding"                    element={<ErrorBoundary><OnboardingPage /></ErrorBoundary>} />
+        <Route path="/repos/:owner/:name"            element={<ErrorBoundary><RepoPage /></ErrorBoundary>} />
+        <Route path="/repos/:owner/:name/issues/:id" element={<ErrorBoundary><IssuePage /></ErrorBoundary>} />
+        <Route path="/leaderboard"                   element={<ErrorBoundary><LeaderboardPage /></ErrorBoundary>} />
+        <Route path="/profile/:username"             element={<ErrorBoundary><ProfilePage /></ErrorBoundary>} />
         <Route path="/dashboard"                     element={
-          <ProtectedRoute><DashboardPage /></ProtectedRoute>
+          <ProtectedRoute>
+            <ErrorBoundary><DashboardPage /></ErrorBoundary>
+          </ProtectedRoute>
         } />
       </Routes>
     </PageLayout>

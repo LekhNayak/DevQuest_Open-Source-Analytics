@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useDebounce } from '../hooks/useDebounce';
 import { listRepos, searchRepos } from '../api/repos';
-import { RepoCard, Spinner, EmptyState } from '../components/ui';
+import { RepoCard, EmptyState, SkeletonRepoCard } from '../components/ui';
 import { Search } from 'lucide-react';
 import type { Repo } from '../types';
 
@@ -52,6 +53,12 @@ export default function HomePage() {
   const q = searchParams.get('q') ?? '';
   const debouncedQ = useDebounce(q);
 
+  useEffect(() => {
+    document.title = debouncedQ
+      ? `"${debouncedQ}" — DevQuest`
+      : 'Explore Repositories — DevQuest';
+  }, [debouncedQ]);
+
   const { data: listData, isLoading: listLoading } = useQuery({
     queryKey: ['repos', 'list'],
     queryFn: () => listRepos(),
@@ -95,8 +102,10 @@ export default function HomePage() {
       </div>
 
       {isLoading && (
-        <div className="flex justify-center py-24">
-          <Spinner size="lg" />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <SkeletonRepoCard key={i} />
+          ))}
         </div>
       )}
 
@@ -106,7 +115,7 @@ export default function HomePage() {
           title={debouncedQ ? 'No repositories found' : 'No repositories synced yet'}
           description={
             debouncedQ
-              ? `Try a different search term.`
+              ? 'Try a different search term.'
               : 'Use the search bar to find repositories on GitHub.'
           }
         />

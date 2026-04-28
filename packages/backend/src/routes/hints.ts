@@ -3,16 +3,19 @@ import { param, validationResult } from 'express-validator';
 import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { generateHint, HintIssueData } from '../services/hintService';
+import { hintLimiter } from '../middleware/rateLimiter';
+import { log } from '../lib/logger';
 
 const router = Router();
 
-// All hint routes require authentication
+// All hint routes require authentication, then rate-limit per user
 router.use(authenticateJWT);
+router.use(hintLimiter);
 
 function validationGuard(req: Request, res: Response): boolean {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    res.status(400).json({ success: false, error: errors.array()[0]?.msg });
+    res.status(400).json({ success: false, data: null, error: errors.array()[0]?.msg });
     return false;
   }
   return true;
@@ -38,7 +41,7 @@ async function handleHintRequest(
     );
 
     if (!issueRows[0]) {
-      res.status(404).json({ success: false, error: 'Issue not found' });
+      res.status(404).json({ success: false, data: null, error: 'Issue not found' });
       return;
     }
 
@@ -54,6 +57,7 @@ async function handleHintRequest(
       if (!prevRows[0]) {
         res.status(403).json({
           success: false,
+          data: null,
           error: `You must request hint level ${hintLevel - 1} before level ${hintLevel}`,
         });
         return;
@@ -67,7 +71,7 @@ async function handleHintRequest(
     );
 
     if (userRows[0]?.hint_text) {
-      res.json({ success: true, data: { hintLevel, text: userRows[0].hint_text, cached: true } });
+      res.json({ success: true, data: { hintLevel, text: userRows[0].hint_text, cached: true }, error: null });
       return;
     }
 
@@ -97,10 +101,10 @@ async function handleHintRequest(
       [userId, issueId, hintLevel, text],
     );
 
-    res.json({ success: true, data: { hintLevel, text, cached } });
+    res.json({ success: true, data: { hintLevel, text, cached }, error: null });
   } catch (err) {
-    console.error('[Hint]', err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('HINTS', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 }
 

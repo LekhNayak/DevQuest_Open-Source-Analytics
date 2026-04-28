@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getOverall } from '../api/leaderboard';
@@ -17,6 +18,10 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
+
+  useEffect(() => {
+    document.title = username ? `@${username} — DevQuest` : 'Profile — DevQuest';
+  }, [username]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['leaderboard', 'overall', 'all'],

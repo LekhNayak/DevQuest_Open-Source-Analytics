@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
+import { body, validationResult } from 'express-validator';
 import { authenticateJWT } from '../auth/middleware';
+import { log } from '../lib/logger';
 import {
   getOverallLeaderboard,
   getBranchLeaderboard,
@@ -28,10 +30,10 @@ router.get('/overall', async (req: Request, res: Response) => {
   try {
     const { page, limit } = parsePage(req.query as Record<string, unknown>);
     const data = await getOverallLeaderboard(page, limit);
-    res.json({ success: true, data });
+    res.json({ success: true, data, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
@@ -39,16 +41,16 @@ router.get('/overall', async (req: Request, res: Response) => {
 router.get('/branch/:branch', async (req: Request, res: Response) => {
   const branch = (req.params as { branch: string }).branch.toUpperCase() as Branch;
   if (!BRANCHES.includes(branch)) {
-    res.status(400).json({ success: false, error: `branch must be one of: ${BRANCHES.join(', ')}` });
+    res.status(400).json({ success: false, data: null, error: `branch must be one of: ${BRANCHES.join(', ')}` });
     return;
   }
   try {
     const { page, limit } = parsePage(req.query as Record<string, unknown>);
     const data = await getBranchLeaderboard(branch, page, limit);
-    res.json({ success: true, data });
+    res.json({ success: true, data, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
@@ -56,16 +58,16 @@ router.get('/branch/:branch', async (req: Request, res: Response) => {
 router.get('/year/:year', async (req: Request, res: Response) => {
   const year = (req.params as { year: string }).year.toUpperCase() as Year;
   if (!YEARS.includes(year)) {
-    res.status(400).json({ success: false, error: `year must be one of: ${YEARS.join(', ')}` });
+    res.status(400).json({ success: false, data: null, error: `year must be one of: ${YEARS.join(', ')}` });
     return;
   }
   try {
     const { page, limit } = parsePage(req.query as Record<string, unknown>);
     const data = await getYearLeaderboard(year, page, limit);
-    res.json({ success: true, data });
+    res.json({ success: true, data, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
@@ -76,20 +78,20 @@ router.get('/branch/:branch/year/:year', async (req: Request, res: Response) => 
   const year   = rawYear.toUpperCase()   as Year;
 
   if (!BRANCHES.includes(branch)) {
-    res.status(400).json({ success: false, error: `branch must be one of: ${BRANCHES.join(', ')}` });
+    res.status(400).json({ success: false, data: null, error: `branch must be one of: ${BRANCHES.join(', ')}` });
     return;
   }
   if (!YEARS.includes(year)) {
-    res.status(400).json({ success: false, error: `year must be one of: ${YEARS.join(', ')}` });
+    res.status(400).json({ success: false, data: null, error: `year must be one of: ${YEARS.join(', ')}` });
     return;
   }
   try {
     const { page, limit } = parsePage(req.query as Record<string, unknown>);
     const data = await getBranchYearLeaderboard(branch, year, page, limit);
-    res.json({ success: true, data });
+    res.json({ success: true, data, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
@@ -97,39 +99,48 @@ router.get('/branch/:branch/year/:year', async (req: Request, res: Response) => 
 router.get('/my-rank', authenticateJWT, async (req: Request, res: Response) => {
   try {
     const data = await getUserRanks(req.user!.userId);
-    res.json({ success: true, data });
+    res.json({ success: true, data, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
 // POST /leaderboard/resolve  (protected)
-router.post('/resolve', authenticateJWT, async (req: Request, res: Response) => {
-  const { issueId } = req.body as { issueId?: string };
-  if (!issueId) {
-    res.status(400).json({ success: false, error: 'issueId is required' });
-    return;
-  }
-  try {
-    const result = await resolveIssue(req.user!.userId, issueId);
-    const ranks  = await getUserRanks(req.user!.userId);
-    res.json({
-      success: true,
-      data: {
-        points_earned:    result.points_earned,
-        already_resolved: result.already_resolved,
-        ranks,
-      },
-    });
-  } catch (err) {
-    if (err instanceof Error && err.message === 'Issue not found') {
-      res.status(404).json({ success: false, error: 'Issue not found' });
+router.post(
+  '/resolve',
+  authenticateJWT,
+  body('issueId').isUUID().withMessage('issueId must be a valid UUID'),
+  async (req: Request, res: Response) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      res.status(400).json({ success: false, data: null, error: errors.array()[0]?.msg });
       return;
     }
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
-  }
-});
+
+    const { issueId } = req.body as { issueId: string };
+
+    try {
+      const result = await resolveIssue(req.user!.userId, issueId);
+      const ranks  = await getUserRanks(req.user!.userId);
+      res.json({
+        success: true,
+        data: {
+          points_earned:    result.points_earned,
+          already_resolved: result.already_resolved,
+          ranks,
+        },
+        error: null,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'Issue not found') {
+        res.status(404).json({ success: false, data: null, error: 'Issue not found' });
+        return;
+      }
+      log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
+      res.status(500).json({ success: false, data: null, error: 'Internal server error' });
+    }
+  },
+);
 
 export default router;

@@ -3,6 +3,7 @@ import { param, query, validationResult } from 'express-validator';
 import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { generateHint, HintIssueData } from '../services/hintService';
+import { log } from '../lib/logger';
 
 const router = Router();
 
@@ -76,7 +77,7 @@ router.get(
         },
       });
     } catch (err) {
-      console.error(err);
+      log.error('ISSUES', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -110,7 +111,7 @@ router.get(
 
       res.json({ success: true, data: rows[0] });
     } catch (err) {
-      console.error(err);
+      log.error('ISSUES', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -188,7 +189,7 @@ router.post(
 
       res.json({ success: true, data: { hint: hintText, cached } });
     } catch (err) {
-      console.error(err);
+      log.error('ISSUES', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -213,7 +214,7 @@ router.get('/leaderboard', async (_req: Request, res: Response) => {
 
     res.json({ success: true, data: rows });
   } catch (err) {
-    console.error(err);
+    log.error('ISSUES', err instanceof Error ? err.message : String(err));
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });

@@ -43,4 +43,9 @@ export const log = {
 
   error: (label: string, msg: string) =>
     console.error(`${ts()} ${tag(C.red,   label     )} ${C.red}${msg}${C.reset}`),
+
+  http: (method: string, url: string, status: number, ms: string) => {
+    const color = status >= 500 ? C.red : status >= 400 ? C.yellow : C.green;
+    console.log(`${ts()} ${tag(C.blue, 'HTTP')} ${method} ${url} ${color}${status}${C.reset} ${C.dim}${ms}ms${C.reset}`);
+  },
 };

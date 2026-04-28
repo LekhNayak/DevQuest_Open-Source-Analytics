@@ -24,6 +24,10 @@ export default function OnboardingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { setToken, setUser } = useAuthStore();
 
+  useEffect(() => {
+    document.title = 'Complete Profile — DevQuest';
+  }, []);
+
   const [form, setForm] = useState<FormState>({ fullName: '', uid: '', branch: '', year: '' });
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -35,7 +39,7 @@ export default function OnboardingPage() {
     setSearchParams({}, { replace: true });
     getMe()
       .then((userData) => setUser(userData))
-      .catch(console.error);
+      .catch(() => { /* ignore — user can still fill the form */ });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

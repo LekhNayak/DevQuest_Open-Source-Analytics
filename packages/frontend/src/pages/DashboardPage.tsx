@@ -13,28 +13,32 @@ export default function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { setToken, setUser, user } = useAuthStore();
 
+  useEffect(() => {
+    document.title = 'Dashboard — DevQuest';
+  }, []);
+
   // Capture JWT from OAuth redirect
   useEffect(() => {
-  const urlToken = searchParams.get('token');
-  if (!urlToken) return;
-  setToken(urlToken);
-  setSearchParams({}, { replace: true });
-  getMe()
-    .then((userData) => setUser(userData))
-    .catch(console.error);
+    const urlToken = searchParams.get('token');
+    if (!urlToken) return;
+    setToken(urlToken);
+    setSearchParams({}, { replace: true });
+    getMe()
+      .then((userData) => setUser(userData))
+      .catch(() => { /* auth store already has the token */ });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const { data: watched, isLoading: watchedLoading } = useQuery({
     queryKey: ['repos', 'watched'],
     queryFn: getWatchedRepos,
-    enabled: !!user,           
+    enabled: !!user,
   });
 
   const { data: ranks, isLoading: ranksLoading } = useQuery({
     queryKey: ['leaderboard', 'my-rank'],
     queryFn: getMyRank,
-    enabled: !!user,           
+    enabled: !!user,
   });
 
   return (

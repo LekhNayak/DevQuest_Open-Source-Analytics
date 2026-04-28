@@ -3,6 +3,7 @@ import { body, validationResult, ValidationChain } from 'express-validator';
 import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { signJwt, buildPayload } from '../auth/jwt';
+import { log } from '../lib/logger';
 
 const router = Router();
 
@@ -24,7 +25,7 @@ const onboardingValidators: ValidationChain[] = [
 router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: Request, res: Response) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    res.status(400).json({ success: false, error: errors.array()[0]?.msg });
+    res.status(400).json({ success: false, data: null, error: errors.array()[0]?.msg });
     return;
   }
 
@@ -42,7 +43,7 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
     );
 
     if (existing.length > 0) {
-      res.status(409).json({ success: false, error: 'This UID is already registered' });
+      res.status(409).json({ success: false, data: null, error: 'This UID is already registered' });
       return;
     }
 
@@ -61,10 +62,10 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
 
     const token = signJwt(buildPayload(rows[0]));
 
-    res.json({ success: true, data: { token, user: rows[0] } });
+    res.json({ success: true, data: { token, user: rows[0] }, error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('ONBOARDING', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
@@ -79,7 +80,7 @@ router.get('/status', authenticateJWT, async (req: Request, res: Response) => {
     );
 
     if (!rows[0]) {
-      res.status(404).json({ success: false, error: 'User not found' });
+      res.status(404).json({ success: false, data: null, error: 'User not found' });
       return;
     }
 
@@ -89,10 +90,11 @@ router.get('/status', authenticateJWT, async (req: Request, res: Response) => {
         profileComplete: rows[0].profile_complete,
         user: rows[0],
       },
+      error: null,
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('ONBOARDING', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 

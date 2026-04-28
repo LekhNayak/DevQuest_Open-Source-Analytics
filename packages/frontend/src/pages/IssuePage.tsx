@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
@@ -34,6 +34,12 @@ export default function IssuePage() {
     },
     enabled: !!owner && !!name && !!id,
   });
+
+  useEffect(() => {
+    document.title = issue
+      ? `${issue.title} — DevQuest`
+      : 'Issue — DevQuest';
+  }, [issue]);
 
   const resolveMutation = useMutation({
     mutationFn: () => resolveIssue(id!),

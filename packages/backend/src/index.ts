@@ -9,7 +9,10 @@ import morgan from 'morgan';
 import passport from 'passport';
 
 import { log } from './lib/logger';
+import { pool } from './db/client';
+import { getRedis } from './lib/redis';
 import { configurePassport } from './auth/passport';
+import { generalLimiter, authLimiter } from './middleware/rateLimiter';
 import authRouter        from './routes/auth';
 import onboardingRouter  from './routes/onboarding';
 import reposRouter       from './routes/repos';
@@ -21,26 +24,27 @@ import webhooksRouter    from './routes/webhooks';
 const app = express();
 const PORT = process.env.PORT ?? 3000;
 
-// Middleware
+// Security
 app.use(helmet());
 app.use(cors({ origin: process.env.CLIENT_URL }));
-morgan.token('colored-status', (_req, res) => {
-  const s = res.statusCode;
-  const c = s >= 500 ? '\x1b[31m' : s >= 400 ? '\x1b[33m' : s >= 300 ? '\x1b[36m' : '\x1b[32m';
-  return `${c}${s}\x1b[0m`;
-});
-morgan.token('colored-method', (req) => {
-  const m = req.method ?? '';
-  const c = m === 'GET' ? '\x1b[34m' : m === 'POST' ? '\x1b[32m' : m === 'DELETE' ? '\x1b[31m' : '\x1b[33m';
-  return `${c}${m.padEnd(6)}\x1b[0m`;
-});
-morgan.token('short-time', () => new Date().toTimeString().slice(0, 8));
-app.use(morgan('\x1b[2m:short-time\x1b[0m \x1b[34m[HTTP]\x1b[0m :colored-method :url :colored-status \x1b[2m:response-time ms\x1b[0m'));
+app.use(morgan((tokens, req, res) => {
+  log.http(
+    tokens.method(req, res) ?? '-',
+    tokens.url(req, res) ?? '-',
+    parseInt(tokens.status(req, res) ?? '0', 10),
+    tokens['response-time'](req, res) ?? '0',
+  );
+  return null;
+}));
 app.use(express.json());
 
 // Passport (no sessions — JWT only)
 configurePassport();
 app.use(passport.initialize());
+
+// Rate limiting
+app.use('/api', generalLimiter);
+app.use('/api/auth', authLimiter);
 
 // Routes
 app.use('/api/auth',        authRouter);
@@ -51,8 +55,32 @@ app.use('/api/hints',       hintsRouter);
 app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/webhooks',   webhooksRouter);
 
-app.get('/api/health', (_req, res) => {
-  res.json({ success: true, data: { status: 'ok', college: process.env.COLLEGE_NAME } });
+// Health check — verifies DB and Redis connectivity
+app.get('/api/health', async (_req, res) => {
+  const checks = { db: false, redis: false };
+
+  try {
+    await pool.query('SELECT 1');
+    checks.db = true;
+  } catch { /* remain false */ }
+
+  try {
+    const redis = await getRedis();
+    await redis.ping();
+    checks.redis = true;
+  } catch { /* remain false */ }
+
+  const ok = checks.db && checks.redis;
+  res.status(ok ? 200 : 503).json({
+    success: ok,
+    data: {
+      status: ok ? 'ok' : 'degraded',
+      db: checks.db ? 'connected' : 'unreachable',
+      redis: checks.redis ? 'connected' : 'unreachable',
+      college: process.env.COLLEGE_NAME,
+    },
+    error: ok ? null : 'One or more services are unavailable',
+  });
 });
 
 app.listen(PORT, () => {

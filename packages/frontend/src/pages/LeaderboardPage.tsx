@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Trophy, Medal } from 'lucide-react';
 import { getOverall, getBranch, getYear, getBranchYear } from '../api/leaderboard';
-import { Avatar, Badge, Spinner, EmptyState } from '../components/ui';
+import { Avatar, Badge, EmptyState, SkeletonLeaderboardRow } from '../components/ui';
 import type { LeaderboardEntry, PaginatedLeaderboard } from '../types';
 
 const BRANCHES = ['CE', 'CSE', 'EXTC'] as const;
@@ -52,7 +52,11 @@ function EntryRow({ entry }: { entry: LeaderboardEntry }) {
 
 function LeaderboardTable({ data, isLoading }: { data?: PaginatedLeaderboard; isLoading: boolean }) {
   if (isLoading) {
-    return <div className="flex justify-center py-12"><Spinner /></div>;
+    return (
+      <div>
+        {Array.from({ length: 8 }).map((_, i) => <SkeletonLeaderboardRow key={i} />)}
+      </div>
+    );
   }
   if (!data || data.entries.length === 0) {
     return (
@@ -91,6 +95,10 @@ export default function LeaderboardPage() {
   const [mode, setMode]     = useState<TabMode>('overall');
   const [branch, setBranch] = useState<BranchVal>('CSE');
   const [year, setYear]     = useState<YearVal>('SE');
+
+  useEffect(() => {
+    document.title = 'Leaderboard — DevQuest';
+  }, []);
 
   const { data: overall,    isLoading: l1 } = useQuery({ queryKey: ['leaderboard', 'overall'],               queryFn: () => getOverall(),                  enabled: mode === 'overall'      });
   const { data: branchData, isLoading: l2 } = useQuery({ queryKey: ['leaderboard', 'branch', branch],        queryFn: () => getBranch(branch),             enabled: mode === 'branch'       });

@@ -3,6 +3,7 @@ import passport from 'passport';
 import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { signJwt, buildPayload } from '../auth/jwt';
+import { log } from '../lib/logger';
 import { DbUser } from '../types/db';
 
 const router = Router();
@@ -44,20 +45,20 @@ router.get('/me', authenticateJWT, async (req: Request, res: Response) => {
     );
 
     if (!rows[0]) {
-      res.status(404).json({ success: false, error: 'User not found' });
+      res.status(404).json({ success: false, data: null, error: 'User not found' });
       return;
     }
 
-    res.json({ success: true, data: rows[0] });
+    res.json({ success: true, data: rows[0], error: null });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, error: 'Internal server error' });
+    log.error('AUTH', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
 });
 
 // POST /auth/logout — stateless JWT; client discards the token
 router.post('/logout', (_req: Request, res: Response) => {
-  res.json({ success: true, data: { message: 'Logged out' } });
+  res.json({ success: true, data: { message: 'Logged out' }, error: null });
 });
 
 export default router;

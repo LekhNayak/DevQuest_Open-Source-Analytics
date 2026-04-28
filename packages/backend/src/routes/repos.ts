@@ -7,6 +7,7 @@ import { upsertRepo } from '../services/repoService';
 import { repoSyncQueue } from '../queues/repoSyncQueue';
 import { sonarqubeService, SonarIssue } from '../services/sonarqubeService';
 import { scoreBatch, IssueData } from '../services/scoringService';
+import { log } from '../lib/logger';
 
 const router = Router();
 
@@ -63,7 +64,7 @@ router.get(
         },
       });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -94,7 +95,7 @@ router.get(
         res.status(429).json({ success: false, error: err.message, retryAfter: err.retryAfter });
         return;
       }
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -115,7 +116,7 @@ router.get('/watched', authenticateJWT, async (req: Request, res: Response) => {
     );
     res.json({ success: true, data: rows });
   } catch (err) {
-    console.error(err);
+    log.error('REPOS', err instanceof Error ? err.message : String(err));
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
@@ -169,7 +170,7 @@ router.post(
 
       res.json({ success: true, data: rows });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -193,7 +194,7 @@ router.delete(
       );
       res.json({ success: true, data: { message: 'Repo unwatched' } });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -332,7 +333,7 @@ router.post(
 
       res.json({ success: true, data: { issues: scored, scannedAt: now, cached: false } });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -400,7 +401,7 @@ router.get(
         'sync-issues',
         { repoId: rows[0].id as string, owner, name: repo },
         { jobId: `sync-issues:${owner}/${repo}` },
-      ).catch((err: Error) => console.warn('[repos] Failed to queue sync:', err.message));
+      ).catch((err: Error) => log.warn('REPOS', `Failed to queue sync: ${err.message}`));
 
       res.json({ success: true, data: rows[0] });
     } catch (err) {
@@ -408,7 +409,7 @@ router.get(
         res.status(429).json({ success: false, error: err.message, retryAfter: err.retryAfter });
         return;
       }
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -464,7 +465,7 @@ router.get(
         },
       });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -492,7 +493,7 @@ router.get(
 
       res.json({ success: true, data: rows });
     } catch (err) {
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
@@ -517,7 +518,7 @@ router.get(
         res.status(429).json({ success: false, error: err.message, retryAfter: err.retryAfter });
         return;
       }
-      console.error(err);
+      log.error('REPOS', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },
