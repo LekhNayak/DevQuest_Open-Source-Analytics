@@ -4,7 +4,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 
 import { Queue, Worker, Job } from 'bullmq';
 import { pool } from '../db/client';
-import { syncRepoIssues } from '../services/issueService';
+import { syncRepoIssues, syncRepoIssuesRemaining } from '../services/issueService';
 import { log } from '../lib/logger';
 
 // ─── Redis connection (ioredis-compatible options required by BullMQ) ─────────
@@ -27,12 +27,18 @@ export interface SyncIssuesData {
   name:   string;
 }
 
+export interface SyncRemainingData {
+  repoId: string;
+  owner:  string;
+  name:   string;
+}
+
 export interface InvalidateSonarqubeData {
   repoId:   string;
   fullName: string;
 }
 
-type RepoSyncJobData = SyncIssuesData | InvalidateSonarqubeData;
+type RepoSyncJobData = SyncIssuesData | SyncRemainingData | InvalidateSonarqubeData;
 
 // ─── Queue ────────────────────────────────────────────────────────────────────
 
@@ -52,8 +58,15 @@ const worker = new Worker<RepoSyncJobData>(
     switch (job.name) {
       case 'sync-issues': {
         const { repoId, owner, name } = job.data as SyncIssuesData;
-        const issues = await syncRepoIssues(repoId, owner, name);
-        log.queue(`${owner}/${name} — ${issues.length} issues scored and stored`);
+        await syncRepoIssues(repoId, owner, name);
+        log.queue(`${owner}/${name} — full issues sync complete`);
+        break;
+      }
+
+      case 'sync-github-remaining': {
+        const { repoId, owner, name } = job.data as SyncRemainingData;
+        await syncRepoIssuesRemaining(repoId, owner, name);
+        log.queue(`${owner}/${name} — remaining GitHub issues sync complete`);
         break;
       }
 
@@ -68,7 +81,7 @@ const worker = new Worker<RepoSyncJobData>(
       }
     }
   },
-  { connection, concurrency: 3 },
+  { connection, concurrency: 2 },
 );
 
 worker.on('failed', (job, err) => {

@@ -1,10 +1,13 @@
 import { pool } from '../db/client';
 import { githubService, MappedIssue } from './githubService';
 import { IssueData, ScoredIssue, scoreBatch } from './scoringService';
+import { log } from '../lib/logger';
 
 type ScoredMappedIssue = MappedIssue & ScoredIssue;
 
-// ─── Upsert with scoring fields ───────────────────────────────────────────────
+const PER_PAGE = 100;
+
+// ─── Upsert a single scored issue ────────────────────────────────────────────
 
 async function upsertScoredIssue(repoId: string, issue: ScoredMappedIssue): Promise<void> {
   await pool.query(
@@ -53,20 +56,100 @@ async function upsertScoredIssue(repoId: string, issue: ScoredMappedIssue): Prom
   );
 }
 
-// ─── Public: sync + score GitHub issues for a repo ───────────────────────────
+// ─── Fetch all pages from GitHub until empty, optionally from a given page ───
+
+async function fetchAndStoreAllPages(
+  repoId: string,
+  owner: string,
+  name: string,
+  startPage: number,
+  since?: string,
+): Promise<number> {
+  let stored = 0;
+  for (let page = startPage; ; page++) {
+    const batch = await githubService.getRepoIssues(owner, name, page, PER_PAGE, since);
+    if (batch.length === 0) break;
+    const scored = await scoreBatch(batch as (MappedIssue & IssueData)[], owner, name);
+    await Promise.all(scored.map((issue) => upsertScoredIssue(repoId, issue)));
+    stored += scored.length;
+    if (batch.length < PER_PAGE) break;
+  }
+  return stored;
+}
+
+// ─── Full initial sync — pages 1-2 inline, rest in background ────────────────
+
+export async function syncRepoIssuesFirstPages(
+  repoId: string,
+  owner: string,
+  name: string,
+): Promise<void> {
+  for (let page = 1; page <= 2; page++) {
+    const batch = await githubService.getRepoIssues(owner, name, page, PER_PAGE);
+    if (batch.length === 0) break;
+    const scored = await scoreBatch(batch as (MappedIssue & IssueData)[], owner, name);
+    await Promise.all(scored.map((issue) => upsertScoredIssue(repoId, issue)));
+    if (batch.length < PER_PAGE) break;
+  }
+}
+
+export async function syncRepoIssuesRemaining(
+  repoId: string,
+  owner: string,
+  name: string,
+): Promise<void> {
+  const stored = await fetchAndStoreAllPages(repoId, owner, name, 3);
+  // Mark repo as fully synced after background pages complete
+  await pool.query(
+    'UPDATE repos SET github_issues_synced_at = NOW() WHERE id = $1',
+    [repoId],
+  );
+  log.github(`${owner}/${name} — background sync complete (${stored} additional issues stored)`);
+}
+
+// ─── Full sync (no page cap) — used by BullMQ worker ─────────────────────────
 
 export async function syncRepoIssues(
   repoId: string,
   owner: string,
   name: string,
-): Promise<ScoredMappedIssue[]> {
-  const raw = await githubService.getRepoIssues(owner, name);
+): Promise<void> {
+  const stored = await fetchAndStoreAllPages(repoId, owner, name, 1);
+  await pool.query(
+    'UPDATE repos SET github_issues_synced_at = NOW() WHERE id = $1',
+    [repoId],
+  );
+  log.github(`${owner}/${name} — full sync complete (${stored} issues stored)`);
+}
 
-  const scored = await scoreBatch(raw as (MappedIssue & IssueData)[], owner, name);
+// ─── Incremental sync — only issues updated since last sync ──────────────────
 
-  await Promise.all(scored.map((issue) => upsertScoredIssue(repoId, issue)));
+export async function syncRepoIssuesSince(
+  repoId: string,
+  owner: string,
+  name: string,
+  since: string,
+): Promise<void> {
+  const stored = await fetchAndStoreAllPages(repoId, owner, name, 1, since);
+  await pool.query(
+    'UPDATE repos SET github_issues_synced_at = NOW() WHERE id = $1',
+    [repoId],
+  );
+  if (stored > 0) {
+    log.github(`${owner}/${name} — incremental sync: ${stored} issues updated`);
+  }
+}
 
-  return scored;
+// ─── Single-issue upsert — for webhook events ─────────────────────────────────
+
+export async function upsertWebhookIssue(
+  repoId: string,
+  owner: string,
+  name: string,
+  rawIssue: MappedIssue,
+): Promise<void> {
+  const [scored] = await scoreBatch([rawIssue as MappedIssue & IssueData], owner, name);
+  if (scored) await upsertScoredIssue(repoId, scored);
 }
 
 // ─── Public: query issues for a repo with optional filters ───────────────────

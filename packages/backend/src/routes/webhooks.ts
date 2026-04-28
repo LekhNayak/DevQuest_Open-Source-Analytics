@@ -3,6 +3,7 @@ import express from 'express';
 import { pool } from '../db/client';
 import { repoSyncQueue } from '../queues/repoSyncQueue';
 import { verifyGithubSignature } from '../utils/webhookVerifier';
+import { upsertWebhookIssue } from '../services/issueService';
 import { log } from '../lib/logger';
 
 const router = Router();
@@ -49,13 +50,41 @@ router.post('/', async (req: Request, res: Response) => {
     return;
   }
 
-  // ── issues ────────────────────────────────────────────────────────────────────
+  // ── issues — upsert the single issue directly instead of re-syncing everything
   if (event === 'issues') {
-    const action   = payload.action as string | undefined;
-    const fullName = (payload.repository as Record<string, unknown> | undefined)?.full_name as string | undefined;
-    if (fullName && (action === 'opened' || action === 'edited' || action === 'closed')) {
-      await queueRepoJobs(fullName, ['sync-issues']);
+    const action      = payload.action as string | undefined;
+    const fullName    = (payload.repository as Record<string, unknown> | undefined)?.full_name as string | undefined;
+    const rawIssue    = payload.issue as Record<string, unknown> | undefined;
+
+    if (fullName && rawIssue && (action === 'opened' || action === 'edited' || action === 'closed' || action === 'reopened')) {
+      const [owner, name] = fullName.split('/');
+      const { rows } = await pool.query<{ id: string }>(
+        'SELECT id FROM repos WHERE full_name = $1',
+        [fullName],
+      );
+
+      if (rows[0] && owner && name) {
+        const mapped = {
+          external_id:      String(rawIssue.number),
+          source:           'github' as const,
+          title:            rawIssue.title as string,
+          body:             (rawIssue.body as string | null) ?? null,
+          state:            rawIssue.state === 'open' ? 'open' as const : 'closed' as const,
+          labels:           ((rawIssue.labels as Array<{ name: string; color: string }>) ?? []).map(({ name: n, color }) => ({ name: n, color })),
+          assignees:        ((rawIssue.assignees as Array<{ login: string; avatar_url: string }>) ?? []).map(({ login, avatar_url }) => ({ login, avatar_url })),
+          author_username:  (rawIssue.user as { login: string }).login,
+          author_avatar_url: (rawIssue.user as { avatar_url: string }).avatar_url,
+          github_url:       rawIssue.html_url as string,
+          comment_count:    (rawIssue.comments as number) ?? 0,
+          created_at:       rawIssue.created_at as string,
+          updated_at:       rawIssue.updated_at as string,
+          closed_at:        (rawIssue.closed_at as string | null) ?? null,
+        };
+        upsertWebhookIssue(rows[0].id, owner, name, mapped).catch(() => undefined);
+        log.github(`Webhook: ${action} issue #${mapped.external_id} in ${fullName}`);
+      }
     }
+
     res.json({ success: true, data: null });
     return;
   }

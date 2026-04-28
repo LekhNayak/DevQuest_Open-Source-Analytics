@@ -331,7 +331,16 @@ class GitHubService {
     repo: string,
     page = 1,
     perPage = 100,
+    since?: string,
   ): Promise<MappedIssue[]> {
+    const sinceParam = since ? `&since=${encodeURIComponent(since)}` : '';
+    // Skip cache for incremental syncs (since-based) so we always get fresh data
+    if (since) {
+      const raw = await this.fetch<GHIssue[]>(
+        `/repos/${owner}/${repo}/issues?state=open&per_page=${perPage}&page=${page}${sinceParam}`,
+      );
+      return raw.filter((i) => !i.pull_request).map(mapIssue);
+    }
     return this.cached(
       this.key('issues', owner, repo, page),
       TTL.ISSUES,

@@ -438,6 +438,56 @@ router.get(
     const offset     = (page - 1) * limit;
 
     try {
+      // GitHub issues: sync on first request, incremental refresh on subsequent ones
+      if (source === 'github') {
+        const { rows: repoRows } = await pool.query<{ id: string; github_issues_synced_at: string | null }>(
+          'SELECT id, github_issues_synced_at FROM repos WHERE full_name = $1',
+          [`${owner}/${repo}`],
+        );
+
+        if (repoRows[0]) {
+          const repoId        = repoRows[0].id;
+          const lastSyncedAt  = repoRows[0].github_issues_synced_at;
+
+          const dbCount = parseInt(
+            (await pool.query<{ count: string }>(
+              `SELECT COUNT(*) AS count FROM issues WHERE repo_id = $1 AND source = 'github'`,
+              [repoId],
+            )).rows[0]?.count ?? '0',
+            10,
+          );
+
+          if (dbCount === 0) {
+            // First ever sync — pages 1-2 inline so user sees issues immediately
+            log.github(`First sync for ${owner}/${repo} — fetching pages 1-2 inline`);
+            const { syncRepoIssuesFirstPages } = await import('../services/issueService');
+            await syncRepoIssuesFirstPages(repoId, owner, repo);
+            // Set partial sync timestamp so reloads don't re-run pages 1-2 again
+            await pool.query(
+              'UPDATE repos SET github_issues_synced_at = NOW() WHERE id = $1',
+              [repoId],
+            );
+            // Queue pages 3+ via BullMQ — survives process restarts
+            repoSyncQueue.add(
+              'sync-github-remaining',
+              { repoId, owner, name: repo },
+              { jobId: `sync-github-remaining:${owner}/${repo}` },
+            ).catch(() => undefined);
+          } else if (!lastSyncedAt) {
+            // Partial sync (pages 3+ not done yet) — re-queue remaining if not already queued
+            repoSyncQueue.add(
+              'sync-github-remaining',
+              { repoId, owner, name: repo },
+              { jobId: `sync-github-remaining:${owner}/${repo}` },
+            ).catch(() => undefined);
+          } else {
+            // Fully synced — incremental: only issues changed since last sync
+            const { syncRepoIssuesSince } = await import('../services/issueService');
+            syncRepoIssuesSince(repoId, owner, repo, lastSyncedAt).catch(() => undefined);
+          }
+        }
+      }
+
       const { rows } = await pool.query(
         `SELECT i.id, i.external_id, i.source, i.title, i.body, i.state,
                 i.labels, i.assignees, i.author_username, i.author_avatar_url,
