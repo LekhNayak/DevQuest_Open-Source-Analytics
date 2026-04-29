@@ -1,0 +1,61 @@
+services:
+
+  # ── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend (Express + TypeScript) ──────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: packages/backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL}
+      # Overrides whatever is in .env — Redis runs as a sibling container
+      REDIS_URL: redis://redis:6379
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET}
+      GITHUB_API_TOKEN: ${GITHUB_API_TOKEN}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      SONARQUBE_URL: ${SONARQUBE_URL:-http://localhost:9000}
+      SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:-}
+      JWT_SECRET: ${JWT_SECRET}
+      # Hardcoded for Docker — Nginx serves on port 80, not 5173.
+      # These intentionally ignore .env values which point to the Vite dev server.
+      API_URL: http://localhost
+      CLIENT_URL: http://localhost
+      COLLEGE_NAME: ${COLLEGE_NAME:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ── Frontend (React → Nginx static) ─────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: packages/frontend/Dockerfile
+      args:
+        # /api is relative — Nginx on the same host proxies it to backend:3000
+        VITE_API_URL: /api
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  redis_data:
