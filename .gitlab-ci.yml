@@ -42,15 +42,15 @@ lint:frontend:
 
 .build_base:
   stage: build
-  image: ubuntu:22.04
+  image: docker:26
   services:
     - docker:26-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
   before_script:
-    - apt-get update -y
-    - apt-get install -y curl unzip docker.io
-    - curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-    - unzip -q awscliv2.zip
-    - ./aws/install
+    - apk add --no-cache py3-pip python3
+    - pip3 install awscli --break-system-packages --ignore-installed
     - aws --version
     - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com
   rules:
