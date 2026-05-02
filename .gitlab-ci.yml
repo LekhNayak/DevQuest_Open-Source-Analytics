@@ -42,20 +42,18 @@ lint:frontend:
 
 .build_base:
   stage: build
-  image: docker:26
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
   services:
     - docker:26-dind
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
   before_script:
-    - apk add --no-cache py3-pip python3
-    - pip3 install awscli --break-system-packages --ignore-installed
     - aws --version
     - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-
+    
 build:backend:
   extends: .build_base
   script:
