@@ -42,12 +42,11 @@ lint:frontend:
 
 .build_base:
   stage: build
-  image: docker:26
+  image: amazon/aws-cli:latest
   services:
     - docker:26-dind
   before_script:
-    - apk add --no-cache python3 py3-pip curl
-    - pip3 install awscli --break-system-packages
+    - yum install -y docker
     - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
