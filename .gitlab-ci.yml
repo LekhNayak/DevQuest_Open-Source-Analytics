@@ -118,6 +118,8 @@ deploy:production:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
   script:
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p /app && sudo chown ec2-user:ec2-user /app"
+    # - scp -i /tmp/d/eploy_key docker-compose.prod.yml $DEPLOY_USER@$DEPLOY_HOST:/app/docker-compose.yml
     - scp -i /tmp/deploy_key docker-compose.prod.yml $DEPLOY_USER@$DEPLOY_HOST:/app/docker-compose.yml
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p /app && sudo chown ec2-user:ec2-user /app"
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "cat > /app/.env << 'ENVEOF'
