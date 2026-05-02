@@ -46,7 +46,8 @@ lint:frontend:
   services:
     - docker:26-dind
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - apk add --no-cache aws-cli
+    - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
 
@@ -101,7 +102,7 @@ deploy:production:
   image: alpine:3.19
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
+      when: on_success
   environment:
     name: production
     url: http://$DEPLOY_HOST
@@ -113,12 +114,11 @@ deploy:production:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
   script:
-    # 1. Copy the production compose file to the server
     - scp docker-compose.prod.yml $DEPLOY_USER@$DEPLOY_HOST:/app/docker-compose.yml
 
-    # 2. Write .env on the server from GitLab CI variables
-    - |
-      ssh $DEPLOY_USER@$DEPLOY_HOST "cat > /app/.env << 'ENVEOF'
+    - ssh $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p /app && sudo chown ec2-user:ec2-user /app"
+
+    - ssh $DEPLOY_USER@$DEPLOY_HOST "cat > /app/.env << 'ENVEOF'
       DATABASE_URL=${DATABASE_URL}
       GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
       GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
@@ -129,13 +129,10 @@ deploy:production:
       COLLEGE_NAME=${COLLEGE_NAME}
       ENVEOF"
 
-    # 3. Pull new images and restart containers
-    - |
-      ssh $DEPLOY_USER@$DEPLOY_HOST "
-        docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY &&
+    - ssh $DEPLOY_USER@$DEPLOY_HOST "
+        aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com &&
         docker pull $BACKEND_IMAGE:latest &&
         docker pull $FRONTEND_IMAGE:latest &&
         cd /app &&
         docker compose up -d --remove-orphans &&
-        docker image prune -f
-      "
+        docker image prune -f"

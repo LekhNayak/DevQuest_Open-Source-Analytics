@@ -1,0 +1,23 @@
+sudo -i
+apt update -y
+apt install openjdk-17-jdk -y
+java --version # verification
+
+apt install postgresql postgresql-contrib -y
+systemctl start postgresql
+systemctl enable postgresql
+
+su - postgresql
+postgresql
+CREATE DATABASE sonarqube;
+CREATE USER sonar with ENCRYPTED PASSWORD 'sonar';
+GRANT ALL PRIVELEGES ON DATABASE sonarqube TO sonar;
+
+\c sonarqube
+GRANT ALL ON SCHEMA public TO sonar;
+
+#exit again to root
+mkdir /home/sonar
+chown sonar:sonar /home/sonar
+chmod 755 /home/sonar
+usermod -d /home/sonar sonar
