@@ -42,11 +42,14 @@ lint:frontend:
 
 .build_base:
   stage: build
-  image: amazon/aws-cli:latest
+  image: docker:26
   services:
     - docker:26-dind
   before_script:
-    - yum install -y docker
+    - apk add --no-cache curl unzip
+    - curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+    - unzip awscliv2.zip
+    - ./aws/install
     - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
