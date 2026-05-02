@@ -119,17 +119,13 @@ deploy:production:
     - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
   script:
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p /app && sudo chown ec2-user:ec2-user /app"
-    # - scp -i /tmp/d/eploy_key docker-compose.prod.yml $DEPLOY_USER@$DEPLOY_HOST:/app/docker-compose.yml
     - scp -i /tmp/deploy_key docker-compose.prod.yml $DEPLOY_USER@$DEPLOY_HOST:/app/docker-compose.yml
-    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "sudo mkdir -p /app && sudo chown ec2-user:ec2-user /app"
-    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "cat > /app/.env << 'ENVEOF'
-      DATABASE_URL=${DATABASE_URL}
-      GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
-      GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
-      GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}
-      GITHUB_API_TOKEN=${GITHUB_API_TOKEN}
-      GROQ_API_KEY=${GROQ_API_KEY}
-      JWT_SECRET=${JWT_SECRET}
-      COLLEGE_NAME=${COLLEGE_NAME}
-      ENVEOF"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'DATABASE_URL=${DATABASE_URL}' > /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GITHUB_API_TOKEN=${GITHUB_API_TOKEN}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GROQ_API_KEY=${GROQ_API_KEY}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'JWT_SECRET=${JWT_SECRET}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'COLLEGE_NAME=${COLLEGE_NAME}' >> /app/.env"
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com && docker pull $BACKEND_IMAGE:latest && docker pull $FRONTEND_IMAGE:latest && cd /app && docker compose up -d --remove-orphans && docker image prune -f"
