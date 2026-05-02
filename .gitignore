@@ -37,3 +37,8 @@ Thumbs.db
 coverage/
 
 my-secrets/
+
+lambda/function.zip
+lambda/out.json
+lambda/payload.json
+lambda/package/
