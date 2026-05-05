@@ -39,6 +39,26 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
   };
 
   try {
+    // Validate GitHub username and fetch profile data
+    let githubAvatarUrl: string | null = null;
+    let githubId: string | null = null;
+    try {
+      const ghRes = await fetch(`https://api.github.com/users/${encodeURIComponent(githubUsername)}`, {
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      });
+      if (ghRes.status === 404) {
+        res.status(400).json({ success: false, data: null, error: 'GitHub username not found — please check your username' });
+        return;
+      }
+      if (ghRes.ok) {
+        const ghData = await ghRes.json() as { id: number; avatar_url: string };
+        githubId = String(ghData.id);
+        githubAvatarUrl = ghData.avatar_url;
+      }
+    } catch {
+      // GitHub API unreachable — proceed without avatar, don't block onboarding
+    }
+
     const { rows: existing } = await pool.query(
       'SELECT id, uid, github_username FROM users WHERE (uid = $1 OR github_username = $2) AND id != $3',
       [uid, githubUsername, req.user!.userId],
@@ -55,16 +75,18 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
 
     const { rows } = await pool.query(
       `UPDATE users
-       SET full_name        = $1,
-           uid              = $2,
-           branch           = $3,
-           year             = $4,
-           github_username  = $5,
-           profile_complete = TRUE,
-           updated_at       = NOW()
-       WHERE id = $6
+       SET full_name           = $1,
+           uid                 = $2,
+           branch              = $3,
+           year                = $4,
+           github_username     = $5,
+           github_id           = COALESCE($6, github_id),
+           github_avatar_url   = COALESCE($7, github_avatar_url),
+           profile_complete    = TRUE,
+           updated_at          = NOW()
+       WHERE id = $8
        RETURNING *`,
-      [fullName, uid, branch, year, githubUsername, req.user!.userId],
+      [fullName, uid, branch, year, githubUsername, githubId, githubAvatarUrl, req.user!.userId],
     );
 
     const token = signJwt(buildPayload(rows[0]));
