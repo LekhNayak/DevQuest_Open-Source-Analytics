@@ -1,6 +1,6 @@
 export interface JwtPayload {
   userId: string;
-  githubUsername: string;
+  githubUsername: string | null;
   profileComplete: boolean;
   branch: string | null;
   year: string | null;

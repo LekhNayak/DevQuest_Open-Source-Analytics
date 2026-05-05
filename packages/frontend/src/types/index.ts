@@ -2,8 +2,8 @@
 
 export interface User {
   id: string;
-  github_id: number;
-  github_username: string;
+  email: string | null;
+  github_username: string | null;
   github_avatar_url: string | null;
   full_name: string | null;
   uid: string | null;

@@ -6,8 +6,26 @@ interface ApiSuccess<T> {
   data: T;
 }
 
-export function loginWithGithub(): void {
-  window.location.href = `${import.meta.env.VITE_API_URL}/auth/github`;
+export async function register(
+  email: string,
+  password: string,
+): Promise<{ token: string; user: User; profileComplete: boolean }> {
+  const { data } = await apiClient.post<ApiSuccess<{ token: string; user: User; profileComplete: boolean }>>(
+    '/auth/register',
+    { email, password },
+  );
+  return data.data;
+}
+
+export async function login(
+  email: string,
+  password: string,
+): Promise<{ token: string; user: User; profileComplete: boolean }> {
+  const { data } = await apiClient.post<ApiSuccess<{ token: string; user: User; profileComplete: boolean }>>(
+    '/auth/login',
+    { email, password },
+  );
+  return data.data;
 }
 
 export async function getMe(): Promise<User> {
@@ -20,10 +38,11 @@ export async function completeOnboarding(
   uid: string,
   branch: string,
   year: string,
+  githubUsername: string,
 ): Promise<{ token: string; user: User }> {
   const { data } = await apiClient.post<ApiSuccess<{ token: string; user: User }>>(
     '/onboarding/complete',
-    { fullName, uid, branch, year },
+    { fullName, uid, branch, year, githubUsername },
   );
   return data.data;
 }

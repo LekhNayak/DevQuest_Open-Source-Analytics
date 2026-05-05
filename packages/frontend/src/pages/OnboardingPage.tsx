@@ -13,6 +13,7 @@ interface FormState {
   uid: string;
   branch: string;
   year: string;
+  githubUsername: string;
 }
 
 const inputClass =
@@ -28,7 +29,7 @@ export default function OnboardingPage() {
     document.title = 'Complete Profile — DevQuest';
   }, []);
 
-  const [form, setForm] = useState<FormState>({ fullName: '', uid: '', branch: '', year: '' });
+  const [form, setForm] = useState<FormState>({ fullName: '', uid: '', branch: '', year: '', githubUsername: '' });
   const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export default function OnboardingPage() {
   }, []);
 
   const mutation = useMutation({
-    mutationFn: () => completeOnboarding(form.fullName, form.uid, form.branch, form.year),
+    mutationFn: () => completeOnboarding(form.fullName, form.uid, form.branch, form.year, form.githubUsername),
     onSuccess: ({ token, user }) => {
       setToken(token);
       setUser(user);
@@ -126,6 +127,21 @@ export default function OnboardingPage() {
                 <option value="">Select year</option>
                 {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-black mb-1.5">GitHub Username</label>
+              <input
+                type="text"
+                value={form.githubUsername}
+                onChange={(e) => handleChange('githubUsername', e.target.value)}
+                placeholder="octocat"
+                required
+                className={inputClass}
+              />
+              <p className="text-[10px] text-gray-400 font-body mt-1">
+                Used to verify pull requests when claiming points.
+              </p>
             </div>
 
             {apiError && (

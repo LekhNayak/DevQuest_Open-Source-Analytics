@@ -6,12 +6,10 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import passport from 'passport';
 
 import { log } from './lib/logger';
 import { pool } from './db/client';
 import { getRedis } from './lib/redis';
-import { configurePassport } from './auth/passport';
 import { generalLimiter, authLimiter } from './middleware/rateLimiter';
 import authRouter        from './routes/auth';
 import onboardingRouter  from './routes/onboarding';
@@ -48,10 +46,6 @@ app.use(morgan((tokens, req, res) => {
   return null;
 }));
 app.use(express.json());
-
-// Passport (no sessions — JWT only)
-configurePassport();
-app.use(passport.initialize());
 
 // Rate limiting
 app.use('/api', generalLimiter);

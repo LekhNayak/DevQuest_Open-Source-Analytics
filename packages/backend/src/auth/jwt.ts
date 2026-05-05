@@ -7,7 +7,7 @@ export function signJwt(payload: JwtPayload): string {
 
 export function buildPayload(user: {
   id: string;
-  github_username: string;
+  github_username: string | null;
   profile_complete: boolean;
   branch: string | null;
   year: string | null;

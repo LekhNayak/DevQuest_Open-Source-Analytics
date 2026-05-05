@@ -1,20 +1,67 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useMutation } from '@tanstack/react-query';
+import axios from 'axios';
 import { motion } from 'framer-motion';
 import { useAuthStore } from '../stores/authStore';
-import { loginWithGithub } from '../api/auth';
+import { login, register } from '../api/auth';
 import Button from '../components/ui/Button';
+
+type Mode = 'signin' | 'signup';
 
 export default function LoginPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const { setToken, setUser } = useAuthStore();
   const navigate = useNavigate();
+
+  const [mode, setMode] = useState<Mode>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => { document.title = 'Sign in — DevQuest'; }, []);
   useEffect(() => { if (isAuthenticated) navigate('/dashboard', { replace: true }); }, [isAuthenticated, navigate]);
 
+  const mutation = useMutation({
+    mutationFn: () =>
+      mode === 'signin' ? login(email, password) : register(email, password),
+    onSuccess: ({ token, user, profileComplete }) => {
+      setToken(token);
+      setUser(user);
+      navigate(profileComplete ? '/dashboard' : '/onboarding', { replace: true });
+    },
+    onError: (err: unknown) => {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data?.error as string | undefined) ?? err.message
+        : 'Something went wrong';
+      setApiError(msg ?? null);
+    },
+  });
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setApiError(null);
+    if (mode === 'signup' && password !== confirmPassword) {
+      setApiError('Passwords do not match');
+      return;
+    }
+    mutation.mutate();
+  }
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setApiError(null);
+    setPassword('');
+    setConfirmPassword('');
+  }
+
+  const inputClass =
+    'w-full bg-surface border-2 border-black rounded-[12px] px-4 py-2.5 text-sm font-body font-medium ' +
+    'placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand transition-all';
+
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4 bg-surface relative overflow-hidden">
-      {/* Floating background shapes */}
       {[
         { x: '10%', y: '20%', color: 'bg-brand', delay: 0 },
         { x: '80%', y: '10%', color: 'bg-black', delay: 0.2 },
@@ -36,22 +83,97 @@ export default function LoginPage() {
         transition={{ duration: 0.3 }}
         className="w-full max-w-sm relative z-10"
       >
-        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-8 text-center">
+        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-8">
           <div className="h-14 w-14 rounded-[12px] border-2 border-black bg-brand neo-shadow flex items-center justify-center mx-auto mb-5">
             <svg viewBox="0 0 20 20" className="h-8 w-8 fill-white">
               <path d="M10 2L3 7v6l7 5 7-5V7L10 2z" />
             </svg>
           </div>
-          <h1 className="text-2xl font-black text-black font-display mb-1">Sign in to DevQuest</h1>
-          <p className="text-sm text-gray-500 font-body mb-8">Contribute to open-source, earn points,<br />climb the leaderboard.</p>
-          <Button variant="primary" size="lg" onClick={loginWithGithub} className="w-full">
-            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-            </svg>
-            Continue with GitHub
-          </Button>
+
+          <h1 className="text-2xl font-black text-black font-display mb-1 text-center">
+            {mode === 'signin' ? 'Sign in to DevQuest' : 'Create an account'}
+          </h1>
+          <p className="text-sm text-gray-500 font-body mb-6 text-center">
+            {mode === 'signin'
+              ? 'Contribute to open-source, earn points, climb the leaderboard.'
+              : 'Join DevQuest and start contributing today.'}
+          </p>
+
+          {/* Mode tabs */}
+          <div className="flex border-2 border-black rounded-[12px] overflow-hidden mb-6">
+            {(['signin', 'signup'] as Mode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => switchMode(m)}
+                className={`flex-1 py-2 text-xs font-black uppercase tracking-wider transition-colors ${
+                  mode === m ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                }`}
+              >
+                {m === 'signin' ? 'Sign In' : 'Sign Up'}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-black text-black mb-1.5">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => { setEmail(e.target.value); setApiError(null); }}
+                placeholder="you@example.com"
+                required
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-black mb-1.5">Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setApiError(null); }}
+                placeholder={mode === 'signup' ? 'At least 8 characters' : '••••••••'}
+                required
+                className={inputClass}
+              />
+            </div>
+
+            {mode === 'signup' && (
+              <div>
+                <label className="block text-xs font-black text-black mb-1.5">Confirm Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => { setConfirmPassword(e.target.value); setApiError(null); }}
+                  placeholder="••••••••"
+                  required
+                  className={inputClass}
+                />
+              </div>
+            )}
+
+            {apiError && (
+              <p className="text-xs font-bold text-black bg-gray-50 border-2 border-black rounded-[12px] px-3 py-2">
+                {apiError}
+              </p>
+            )}
+
+            <Button
+              variant="primary"
+              type="submit"
+              loading={mutation.isPending}
+              className="w-full mt-2"
+              size="lg"
+            >
+              {mode === 'signin' ? 'Sign In' : 'Create Account'}
+            </Button>
+          </form>
         </div>
-        <p className="text-center text-xs text-gray-400 mt-4 font-body">By signing in, you agree to the platform terms.</p>
+        <p className="text-center text-xs text-gray-400 mt-4 font-body">
+          By signing in, you agree to the platform terms.
+        </p>
       </motion.div>
     </div>
   );

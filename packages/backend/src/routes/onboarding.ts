@@ -19,6 +19,7 @@ const onboardingValidators: ValidationChain[] = [
   body('year')
     .isIn(VALID_YEARS)
     .withMessage(`year must be one of: ${VALID_YEARS.join(', ')}`),
+  body('githubUsername').trim().notEmpty().withMessage('githubUsername is required'),
 ];
 
 // POST /onboarding/complete
@@ -29,11 +30,12 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
     return;
   }
 
-  const { fullName, uid, branch, year } = req.body as {
+  const { fullName, uid, branch, year, githubUsername } = req.body as {
     fullName: string;
     uid: string;
     branch: string;
     year: string;
+    githubUsername: string;
   };
 
   try {
@@ -53,11 +55,12 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
            uid              = $2,
            branch           = $3,
            year             = $4,
+           github_username  = $5,
            profile_complete = TRUE,
            updated_at       = NOW()
-       WHERE id = $5
+       WHERE id = $6
        RETURNING *`,
-      [fullName, uid, branch, year, req.user!.userId],
+      [fullName, uid, branch, year, githubUsername, req.user!.userId],
     );
 
     const token = signJwt(buildPayload(rows[0]));

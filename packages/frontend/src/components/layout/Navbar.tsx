@@ -84,7 +84,7 @@ export default function Navbar() {
                   onClick={() => setDropdownOpen((o) => !o)}
                   className="flex items-center gap-1.5 pl-2 pr-2 py-1 rounded-[12px] border-2 border-black hover:bg-surface transition-colors"
                 >
-                  <Avatar src={user.github_avatar_url} username={user.github_username} size="sm" />
+                  <Avatar src={user.github_avatar_url} username={user.github_username ?? user.email ?? 'User'} size="sm" />
                 </button>
                 <AnimatePresence>
                   {dropdownOpen && (
@@ -143,7 +143,7 @@ export default function Navbar() {
           >
             {isAuthenticated && user && (
               <div className="flex items-center gap-3 px-3 py-2 mb-2 border-b-2 border-black pb-3">
-                <Avatar src={user.github_avatar_url} username={user.github_username} size="sm" />
+                <Avatar src={user.github_avatar_url} username={user.github_username ?? user.email ?? 'User'} size="sm" />
                 <div>
                   <p className="text-sm font-black text-black font-display">{user.full_name ?? user.github_username}</p>
                   <p className="text-xs text-gray-500">@{user.github_username}</p>
