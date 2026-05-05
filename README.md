@@ -1,156 +1,117 @@
 # DevQuest
 
-A platform for college students to discover open-source repositories, work on real GitHub and SonarQube issues, earn points, and compete on a leaderboard — all tied to their college identity.
+DevQuest is a gamified open-source contribution platform designed for college students. It allows students to discover GitHub repositories, solve real-world issues, earn points, and compete on branch-wise and year-wise leaderboards—all integrated with their college identity.
 
 ---
 
-## Prerequisites
+## 🎨 Neobrutalist Design
+The platform features a distinct **Neobrutalist UI**, characterized by:
+- High-contrast color palettes (Brand Blue, Solid Black, Surface Gray).
+- Thick black borders (`border-[3px]`).
+- Hard shadows (`neo-shadow`) that give components a "pop" effect.
+- Bold typography using **Space Grotesk** for headings and **Inter** for body text.
+- Interactive micro-animations powered by **Framer Motion**.
 
+---
+
+## ✨ Features
+- **GitHub Integration**: Discover and track repositories directly from GitHub.
+- **Gamified Leaderboard**: Earn points based on issue difficulty (Easy: 10, Medium: 25, Hard: 50, Expert: 100).
+- **Academic Context**: Leaderboards are split by branch (CSE, CE, EXTC) and year (FE, SE, TE, BE).
+- **AI-Powered Hints**: Unlock progressive hints for difficult issues (powered by Groq AI).
+- **PR Verification**: Automated security check that verifies the author of a submitted Pull Request matches the claimant before awarding points.
+- **Community Integrity**: Built-in warning modals and security checks to prevent unauthorized point claims.
+
+---
+
+## 🛠️ Prerequisites
 - **Node.js 18+** and **npm 9+**
-- **Redis** (local or cloud — used for caching and job queues)
-- **Neon account** for PostgreSQL ([neon.tech](https://neon.tech)) — no local PostgreSQL needed
+- **Redis** (local or cloud — used for caching and rate limiting)
+- **PostgreSQL** (compatible with Neon serverless Postgres)
 - **GitHub OAuth App** — for user authentication
-- **GitHub Personal Access Token** — raises API rate limit from 60 → 5,000 req/hr
-- **Groq API key** — for AI-powered hints ([console.groq.com](https://console.groq.com))
-- **SonarQube instance** — for code quality analysis (optional)
+- **GitHub Personal Access Token** — for high-limit API access
+- **Groq API key** — for AI-powered hints
 
 ---
 
-## Setup
+## 🚀 Setup
 
-### 1. Clone and install
-
+### 1. Clone and Install
 ```bash
-git clone https://github.com/your-org/devquest.git
+git clone https://github.com/somanshu1105/devquest.git
 cd devquest
 npm install
 ```
 
-### 2. Configure environment
-
+### 2. Configure Environment
 ```bash
 cp .env.example .env
 ```
+Fill in the following essential variables:
+- `DATABASE_URL`: Your PostgreSQL connection string.
+- `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`: From your GitHub OAuth App.
+- `GITHUB_API_TOKEN`: Your Personal Access Token.
+- `GROQ_API_KEY`: Your Groq console key.
+- `JWT_SECRET`: A random 32+ character string.
 
-Open `.env` and fill in every variable. Key steps:
-
-- **DATABASE_URL** — paste your Neon connection string (Neon dashboard → Connection Details). No local PostgreSQL install needed — Neon is a cloud-hosted serverless PostgreSQL service.
-- **GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET** — create a GitHub OAuth App at Settings → Developer settings → OAuth Apps. Set the callback URL to `http://localhost:3000/api/auth/github/callback`
-- **JWT_SECRET** — generate a random 32+ character string: `openssl rand -hex 32`
-- **GROQ_API_KEY** — grab from the Groq console
-
-### 3. Run migrations and seed
-
+### 3. Initialize Database
 ```bash
 npm run migrate --workspace=packages/backend
 npm run seed --workspace=packages/backend    # optional sample data
 ```
 
-### 4. Start development servers
-
+### 4. Start Development
 ```bash
 npm run dev
 ```
-
-This starts both the backend (port 3000) and the Vite frontend (port 5173) in parallel. Visit [http://localhost:5173](http://localhost:5173).
-
----
-
-## Architecture
-
-DevQuest is a TypeScript monorepo with two packages. The **backend** is an Express.js REST API backed by a Neon-hosted PostgreSQL database and Redis (for caching GitHub API responses and powering BullMQ job queues that sync repository issues in the background). GitHub OAuth via Passport.js issues short-lived JWTs that the **frontend** — a React 18 + Vite SPA using TanStack Query for data fetching and Zustand for auth state — sends on every authenticated request. SonarQube scans are triggered on-demand and cached per repo; AI hints are generated via the Groq API and shared across users to minimise redundant API calls.
+Starts backend (port 3000) and frontend (port 5173). Visit `http://localhost:5173`.
 
 ---
 
-## API Endpoints
+## 🏗️ Architecture
+DevQuest is a **TypeScript Monorepo**:
+- **Backend**: Express.js REST API with PostgreSQL (via `pg`) and Redis. Uses BullMQ for background synchronization and Passport.js for GitHub OAuth.
+- **Frontend**: React 18 SPA built with Vite. Uses TanStack Query for state management, Zustand for auth, and Tailwind CSS for neobrutalist styling.
 
-All routes are prefixed with `/api`.
+---
 
-### Auth
+## 🔐 Security & Verification
+To maintain a fair competition, DevQuest implements a **Pull Request Verification System**:
+1. When a user marks an issue as "Resolved", they must provide a valid GitHub PR URL.
+2. The backend fetches the PR details from the GitHub API.
+3. The system verifies that the **PR Author** is the same as the **Logged-in User**.
+4. Points are awarded only if the verification passes.
+5. Unauthorized attempts trigger a **Security Warning Modal** and are logged on the server.
+
+---
+
+## 🔌 API Summary
+
+### Auth & Onboarding
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/auth/github` | — | Initiate GitHub OAuth flow |
-| GET | `/auth/github/callback` | — | OAuth callback (redirects to frontend) |
-| GET | `/auth/me` | JWT | Return current user profile |
-| POST | `/auth/logout` | — | Stateless logout (client drops token) |
+| GET | `/api/auth/github` | — | Initiate GitHub OAuth flow |
+| GET | `/api/auth/me` | JWT | Get current user profile |
+| POST | `/api/onboarding/complete` | JWT | Complete college profile |
 
-### Onboarding
+### Repositories & Issues
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/onboarding/complete` | JWT | Save college details (name, UID, branch, year) |
-| GET | `/onboarding/status` | JWT | Check if profile is complete |
-
-### Repositories
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/repos` | — | List all synced repos (paginated, filterable by language) |
-| GET | `/repos/search?q=` | — | Live search via GitHub API (Redis-cached 10 min) |
-| GET | `/repos/watched` | JWT | List repos the user is watching |
-| POST | `/repos/watch` | JWT | Add a repo to the user's watch list |
-| DELETE | `/repos/watch/:repoId` | JWT | Remove a repo from the watch list |
-| GET | `/repos/:owner/:repo` | — | Get full repo details (syncs from GitHub on miss) |
-| GET | `/repos/:owner/:repo/issues` | — | List open issues for a repo (filterable) |
-| GET | `/repos/:owner/:repo/contributors` | — | List contributors |
-| GET | `/repos/:owner/:repo/activity` | — | Weekly commit activity (Redis-cached 1 hr) |
-| POST | `/repos/:owner/:repo/scan` | — | Trigger SonarQube scan (or return cached results) |
-
-### Issues
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/issues` | — | Global issue list across all repos (filterable) |
-| GET | `/issues/:id` | — | Get single issue by UUID |
-| POST | `/issues/:id/hint?level=1\|2\|3` | JWT | Request AI hint for an issue |
-
-### Hints
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/hints/:issueId/1` | JWT | Request hint level 1 (rate-limited: 30/hr per user) |
-| POST | `/hints/:issueId/2` | JWT | Request hint level 2 (requires level 1 first) |
-| POST | `/hints/:issueId/3` | JWT | Request hint level 3 (requires level 2 first) |
+| GET | `/api/repos` | — | List all tracked repositories |
+| GET | `/api/repos/:owner/:repo/issues` | — | Get repo issues |
+| GET | `/api/issues/:id` | — | Get specific issue details |
+| POST | `/api/hints/:issueId/:level` | JWT | Unlock AI-generated hints |
 
 ### Leaderboard
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/leaderboard/overall` | — | Overall leaderboard (paginated) |
-| GET | `/leaderboard/branch/:branch` | — | Leaderboard filtered by branch |
-| GET | `/leaderboard/year/:year` | — | Leaderboard filtered by year |
-| GET | `/leaderboard/branch/:branch/year/:year` | — | Combined branch + year leaderboard |
-| GET | `/leaderboard/my-rank` | JWT | Return the authenticated user's ranks |
-| POST | `/leaderboard/resolve` | JWT | Mark an issue resolved and award points |
-
-### Webhooks & Health
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/webhooks` | HMAC sig | Receive GitHub webhook events (push, issues) |
-| GET | `/health` | — | Check DB + Redis connectivity |
+| GET | `/api/leaderboard/overall` | — | Global rankings |
+| GET | `/api/leaderboard/branch/:branch` | — | Branch-specific rankings |
+| POST | `/api/leaderboard/resolve` | JWT | Resolve issue (Requires `prUrl`) |
 
 ---
 
-## Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `PORT` | No | HTTP port (default: `3000`) |
-| `NODE_ENV` | No | `development` or `production` |
-| `DATABASE_URL` | **Yes** | Neon PostgreSQL connection string |
-| `REDIS_URL` | No | Redis URL (default: `redis://localhost:6379`) |
-| `GITHUB_CLIENT_ID` | **Yes** | GitHub OAuth App client ID |
-| `GITHUB_CLIENT_SECRET` | **Yes** | GitHub OAuth App client secret |
-| `GITHUB_WEBHOOK_SECRET` | **Yes** | Secret for verifying GitHub webhook payloads |
-| `GITHUB_API_TOKEN` | **Yes** | Personal access token for GitHub REST API |
-| `GROQ_API_KEY` | **Yes** | Groq API key for hint generation |
-| `SONARQUBE_URL` | No | SonarQube server URL (default: `http://localhost:9000`) |
-| `SONARQUBE_TOKEN` | No | SonarQube authentication token |
-| `JWT_SECRET` | **Yes** | Secret for signing JWTs (min 32 chars) |
-| `CLIENT_URL` | **Yes** | Frontend origin for CORS (e.g. `http://localhost:5173`) |
-| `COLLEGE_NAME` | No | Displayed in the `/api/health` response |
-
----
-
-## Rate Limits
-
-| Scope | Limit |
-|-------|-------|
-| General API (per IP) | 200 requests / 15 minutes |
-| Auth routes (per IP) | 10 requests / 15 minutes |
-| Hint routes (per authenticated user) | 30 requests / hour |
+## 📈 Rate Limits
+- **General API**: 200 requests / 15 mins.
+- **AI Hints**: 30 requests / hour per user.
+- **Auth**: 10 attempts / 15 mins.

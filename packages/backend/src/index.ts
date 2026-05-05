@@ -22,11 +22,22 @@ import leaderboardRouter from './routes/leaderboard';
 import webhooksRouter    from './routes/webhooks';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT ?? 3000;
+const allowedOrigins = [
+  process.env.CLIENT_URL,
+  "https://devquest.lekh.online",
+  "https://devquest.vercel.app",
+].filter((origin): origin is string => Boolean(origin));
 
 // Security
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_URL }));
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
 app.use(morgan((tokens, req, res) => {
   log.http(
     tokens.method(req, res) ?? '-',

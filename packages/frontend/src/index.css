@@ -35,4 +35,50 @@
   .neo-shadow    { box-shadow: 4px 4px 0px #000000; }
   .neo-shadow-sm { box-shadow: 2px 2px 0px #000000; }
   .neo-shadow-lg { box-shadow: 6px 6px 0px #000000; }
+
+  /* Markdown styling */
+  .prose {
+    word-break: break-word;
+    overflow-wrap: break-word;
+  }
+  .prose p {
+    margin-bottom: 1.25em;
+  }
+  .prose pre {
+    background-color: #f3f4f6;
+    border: 2px solid #000000;
+    border-radius: 8px;
+    padding: 1rem;
+    overflow-x: auto;
+    margin: 1.5em 0;
+    font-size: 0.875em;
+    line-height: 1.7142857;
+  }
+  .prose code {
+    background-color: #f3f4f6;
+    padding: 0.2em 0.4em;
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.875em;
+  }
+  .prose pre code {
+    background-color: transparent;
+    padding: 0;
+    border-radius: 0;
+    font-size: inherit;
+  }
+  .prose ul {
+    list-style-type: disc;
+    padding-left: 1.625em;
+    margin-bottom: 1.25em;
+  }
+  .prose ol {
+    list-style-type: decimal;
+    padding-left: 1.625em;
+    margin-bottom: 1.25em;
+  }
+  .prose li {
+    margin-top: 0.5em;
+    margin-bottom: 0.5em;
+  }
 }

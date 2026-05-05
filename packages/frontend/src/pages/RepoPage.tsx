@@ -1,26 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users, Github, ChevronLeft, ChevronRight as ChevronRightIcon } from 'lucide-react';
-import { getRepo, getRepoIssues, triggerScan } from '../api/repos';
+import { getRepo, getRepoIssues } from '../api/repos';
 import {
-  IssueRow, DifficultyBadge, Button, EmptyState, LanguageBar, Avatar,
+  IssueRow, Button, EmptyState, LanguageBar, Avatar,
   SkeletonRepoBanner, SkeletonIssueRow,
 } from '../components/ui';
 import { LANGUAGE_COLORS } from '../components/ui/LanguageBar';
-import type { DifficultyLabel } from '../types';
 
-const DIFFICULTIES: DifficultyLabel[] = ['easy', 'medium', 'hard', 'expert'];
-
-type Tab = 'github' | 'sonarqube' | 'contributors';
+type Tab = 'github' | 'contributors';
 
 export default function RepoPage() {
   const { owner, name } = useParams<{ owner: string; name: string }>();
-  const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('github');
-  const [diffFilter, setDiffFilter] = useState<DifficultyLabel | ''>('');
   const [githubPage, setGithubPage] = useState(1);
-  const [sonarPage, setSonarPage] = useState(1);
 
   const repoKey = ['repo', owner, name];
 
@@ -42,19 +36,7 @@ export default function RepoPage() {
     enabled: !!owner && !!name && tab === 'github',
   });
 
-  const { data: sonarIssuesData, isLoading: sonarIssuesLoading } = useQuery({
-    queryKey: ['issues', owner, name, 'sonarqube', sonarPage, diffFilter],
-    queryFn: () => getRepoIssues(owner!, name!, { source: 'sonarqube', difficulty: diffFilter || undefined, page: sonarPage, limit: 15 }),
-    enabled: !!owner && !!name && tab === 'sonarqube',
-  });
 
-  const scanMutation = useMutation({
-    mutationFn: () => triggerScan(owner!, name!),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['issues', owner, name] });
-      void qc.invalidateQueries({ queryKey: repoKey });
-    },
-  });
 
   if (repoLoading) {
     return (
@@ -80,8 +62,6 @@ export default function RepoPage() {
 
   const githubIssues = githubIssuesData?.issues ?? [];
   const githubPagination = githubIssuesData?.pagination;
-  const sonarIssues = sonarIssuesData?.issues ?? [];
-  const sonarPagination = sonarIssuesData?.pagination;
   const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
 
   const languages = repo.languages?.map((l) => ({
@@ -119,15 +99,7 @@ export default function RepoPage() {
                 GitHub
               </Button>
             </a>
-            <Button
-              variant="white"
-              size="sm"
-              loading={scanMutation.isPending}
-              onClick={() => scanMutation.mutate()}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              {repo.sonarqube_cache_valid ? 'Re-scan' : 'SonarQube Scan'}
-            </Button>
+
           </div>
         </div>
 
@@ -158,25 +130,12 @@ export default function RepoPage() {
         )}
       </div>
 
-      {scanMutation.isSuccess && (
-        <div className="mb-4 px-4 py-3 bg-white border-2 border-black rounded-[12px] neo-shadow-sm text-sm font-bold text-black">
-          {scanMutation.data.cached
-            ? 'Returned cached SonarQube results.'
-            : `Scan complete — ${scanMutation.data.issues.length} issues found.`}
-        </div>
-      )}
 
-      {scanMutation.isError && (
-        <div className="mb-4 px-4 py-3 bg-white border-2 border-black rounded-[12px] neo-shadow-sm text-sm font-bold text-black">
-          Scan failed. Please try again.
-        </div>
-      )}
 
       {/* Tabs */}
       <div className="flex gap-0 border-b-2 border-black mb-0">
         {([
           { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: githubPagination?.total },
-          { key: 'sonarqube', icon: <Shield className="h-4 w-4" />, label: 'SonarQube', count: undefined },
           { key: 'contributors', icon: <Users className="h-4 w-4" />, label: 'Contributors', count: undefined },
         ] as const).map(({ key, icon, label, count }) => (
           <button
@@ -203,7 +162,7 @@ export default function RepoPage() {
 
       {/* GitHub Issues panel */}
       {tab === 'github' && (
-        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo rounded-tr-neo overflow-hidden">
+        <div className="bg-white border-[3px] border-black rounded-b-neo rounded-tr-neo overflow-hidden">
           {githubIssuesLoading ? (
             <div>
               {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
@@ -251,83 +210,11 @@ export default function RepoPage() {
         </div>
       )}
 
-      {/* SonarQube panel */}
-      {tab === 'sonarqube' && (
-        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo rounded-tr-neo overflow-hidden">
-          {/* Difficulty filters */}
-          <div className="flex items-center gap-2 px-4 py-3 border-b-2 border-black bg-surface flex-wrap">
-            <span className="text-xs font-bold text-gray-500">Difficulty:</span>
-            <button
-              onClick={() => { setDiffFilter(''); setSonarPage(1); }}
-              className={`px-3 py-1 text-xs rounded-full border-2 font-bold neo-shadow-sm transition-colors ${
-                diffFilter === ''
-                  ? 'bg-brand text-black border-black'
-                  : 'bg-white text-black border-black hover:bg-surface'
-              }`}
-            >
-              All
-            </button>
-            {DIFFICULTIES.map((d) => (
-              <button
-                key={d}
-                onClick={() => { setDiffFilter(d); setSonarPage(1); }}
-                className={`transition-opacity ${diffFilter !== '' && diffFilter !== d ? 'opacity-50' : ''}`}
-              >
-                <DifficultyBadge label={d} />
-              </button>
-            ))}
-          </div>
 
-          {sonarIssuesLoading ? (
-            <div>
-              {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
-            </div>
-          ) : sonarIssues.length === 0 ? (
-            <EmptyState
-              icon={<Shield className="h-5 w-5" />}
-              title="No SonarQube issues"
-              description={diffFilter ? `No ${diffFilter} issues found.` : 'Run a SonarQube scan to find code quality issues.'}
-            />
-          ) : (
-            <>
-              <div>
-                {sonarIssues.map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} repoOwner={owner!} repoName={name!} />
-                ))}
-              </div>
-              {sonarPagination && sonarPagination.pages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t-2 border-black bg-surface">
-                  <span className="text-xs font-bold text-gray-500">
-                    Page {sonarPagination.page} of {sonarPagination.pages} — {sonarPagination.total} issues
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      disabled={sonarPage === 1}
-                      onClick={() => setSonarPage((p) => p - 1)}
-                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      aria-label="Previous page"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      disabled={sonarPage >= sonarPagination.pages}
-                      onClick={() => setSonarPage((p) => p + 1)}
-                      className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      aria-label="Next page"
-                    >
-                      <ChevronRightIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
 
       {/* Contributors panel */}
       {tab === 'contributors' && (
-        <div className="bg-white border-[3px] border-t-0 border-black rounded-b-neo">
+        <div className="bg-white border-[3px] border-black rounded-b-neo">
           {(repo.contributors ?? []).length === 0 ? (
             <EmptyState
               icon={<Users className="h-5 w-5" />}

@@ -36,8 +36,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       # Hardcoded for Docker — Nginx serves on port 80, not 5173.
       # These intentionally ignore .env values which point to the Vite dev server.
-      API_URL: http://localhost
-      CLIENT_URL: http://localhost
+      API_URL: http://devquestdevops.lekh.online
+      CLIENT_URL: http://devquestdevops.lekh.online
       COLLEGE_NAME: ${COLLEGE_NAME:-}
     depends_on:
       redis:

@@ -39,7 +39,7 @@ export async function getMyRank(): Promise<UserRanks> {
   return data.data;
 }
 
-export async function resolveIssue(issueId: string): Promise<{
+export async function resolveIssue(issueId: string, prUrl?: string): Promise<{
   points_earned: number;
   already_resolved: boolean;
   ranks: UserRanks;
@@ -48,6 +48,6 @@ export async function resolveIssue(issueId: string): Promise<{
     points_earned: number;
     already_resolved: boolean;
     ranks: UserRanks;
-  }>>('/leaderboard/resolve', { issueId });
+  }>>('/leaderboard/resolve', { issueId, prUrl });
   return data.data;
 }

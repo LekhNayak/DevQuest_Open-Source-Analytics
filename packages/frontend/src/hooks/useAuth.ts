@@ -13,5 +13,5 @@ export function useAuthInit(): void {
           logout(); // clear bad token silently — do NOT let interceptor redirect
         });
     }
-  }, []);
+  }, [logout, setUser, token]);
 }

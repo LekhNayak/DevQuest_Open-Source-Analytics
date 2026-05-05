@@ -4,15 +4,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ChevronRight, Lightbulb, CheckCircle, AlertCircle } from 'lucide-react';
+import axios from 'axios';
 import { getRepoIssues } from '../api/repos';
 import { getHint } from '../api/hints';
 import { resolveIssue } from '../api/leaderboard';
 import { useAuthStore } from '../stores/authStore';
-import { Badge, Button, DifficultyBadge, Spinner } from '../components/ui';
+import { Button, DifficultyBadge, Spinner, Modal } from '../components/ui';
 import { formatDate } from '../utils/format';
 import type { Hint } from '../types';
-
-const POINTS: Record<string, number> = { easy: 10, medium: 25, hard: 50, expert: 100 };
 
 export default function IssuePage() {
   const { owner, name, id } = useParams<{ owner: string; name: string; id: string }>();
@@ -21,6 +20,9 @@ export default function IssuePage() {
 
   const [hints, setHints] = useState<(Hint | null)[]>([null, null, null]);
   const [hintLoading, setHintLoading] = useState<Record<number, boolean>>({});
+  const [prUrl, setPrUrl] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [isWarningModalOpen, setIsWarningModalOpen] = useState(false);
   const [resolveResult, setResolveResult] = useState<{
     points_earned: number;
     already_resolved: boolean;
@@ -42,10 +44,20 @@ export default function IssuePage() {
   }, [issue]);
 
   const resolveMutation = useMutation({
-    mutationFn: () => resolveIssue(id!),
+    mutationFn: () => resolveIssue(id!, prUrl),
     onSuccess: (data) => {
+      setResolveError(null);
       setResolveResult({ points_earned: data.points_earned, already_resolved: data.already_resolved });
       void qc.invalidateQueries({ queryKey: ['leaderboard'] });
+    },
+    onError: (err: unknown) => {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data?.error as string | undefined) ?? err.message ?? 'Failed to resolve issue'
+        : 'Failed to resolve issue';
+      setResolveError(msg);
+      if (msg.includes('Verification failed')) {
+        setIsWarningModalOpen(true);
+      }
     },
   });
 
@@ -76,145 +88,226 @@ export default function IssuePage() {
   }
 
   return (
-    <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
-      {/* Breadcrumb */}
-      <nav className="text-sm font-bold text-gray-500 flex items-center gap-1 mb-5 flex-wrap">
-        <Link to="/" className="hover:text-black transition-colors">Repositories</Link>
-        <ChevronRight className="h-4 w-4" />
-        <Link to={`/repos/${owner}/${name}`} className="hover:text-black transition-colors">
-          {owner}/{name}
-        </Link>
-        <ChevronRight className="h-4 w-4" />
-        <span className="text-black truncate max-w-xs">Issue</span>
-      </nav>
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      {/* Bento Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        {/* LEFT COLUMN: Header & Description */}
+        <div className="lg:col-span-8 flex flex-col gap-6">
+          
+          {/* Tile: Header */}
+          <div className="bg-white border-[3px] border-black rounded-[16px] neo-shadow p-6">
+            <nav className="text-xs font-bold text-gray-400 flex items-center gap-1 mb-4 flex-wrap">
+              <Link to="/" className="hover:text-black transition-colors uppercase tracking-wider">Repos</Link>
+              <ChevronRight className="h-3 w-3" />
+              <Link to={`/repos/${owner}/${name}`} className="hover:text-black transition-colors truncate max-w-[150px]">
+                {owner}/{name}
+              </Link>
+              <ChevronRight className="h-3 w-3" />
+              <span className="text-black font-black uppercase tracking-wider">Issue Detail</span>
+            </nav>
 
-      {/* Issue header */}
-      <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-5 mb-4">
-        <div className="flex flex-wrap items-start gap-3 mb-3">
-          <h1 className="text-xl font-black text-black font-display flex-1">{issue.title}</h1>
-          <div className="flex items-center gap-2">
-            {issue.difficulty_label && (
-              <DifficultyBadge label={issue.difficulty_label} showPoints />
+            <div className="flex flex-col gap-4">
+              <h1 className="text-2xl sm:text-3xl font-black text-black font-display leading-tight">
+                {issue.title}
+              </h1>
+              <div className="flex flex-wrap items-center gap-3">
+                {issue.difficulty_label && (
+                  <DifficultyBadge label={issue.difficulty_label} showPoints />
+                )}
+                <div className="h-2 w-2 rounded-full bg-black/10" />
+                <span className="text-xs font-bold text-gray-500 font-body">
+                  #{issue.external_id}
+                </span>
+                <span className="text-xs font-bold text-gray-500 font-body">
+                  Opened {formatDate(issue.created_at)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Tile: Description */}
+          <div className="bg-white border-[3px] border-black rounded-[16px] neo-shadow p-6 flex-1 min-h-[400px]">
+            <div className="flex items-center gap-2 mb-6 pb-4 border-b-2 border-black/5">
+              <div className="h-8 w-1 bg-brand rounded-full" />
+              <h2 className="text-lg font-black text-black font-display uppercase tracking-tight">Description</h2>
+            </div>
+            
+            {issue.body ? (
+              <div className="prose prose-sm max-w-none text-gray-700 leading-relaxed">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{issue.body}</ReactMarkdown>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-400 italic font-body">No description provided for this issue.</p>
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap mb-4 font-body">
-          <Badge
-            label={issue.source === 'github' ? 'GitHub' : 'SonarQube'}
-            color={issue.source === 'github' ? '#8b949e' : '#a97bff'}
-          />
-          <span>Opened {formatDate(issue.created_at)}</span>
-          {issue.author_username && (
-            <span>by <span className="font-bold text-black">{issue.author_username}</span></span>
-          )}
-          {issue.sonarqube_file && (
-            <code className="font-mono bg-surface border border-black px-1.5 py-0.5 rounded text-[11px] font-bold">
-              {issue.sonarqube_file}:{issue.sonarqube_line}
-            </code>
-          )}
-          {issue.github_url && (
-            <a href={issue.github_url} target="_blank" rel="noreferrer" className="text-brand font-bold hover:underline">
-              View on GitHub →
-            </a>
-          )}
-        </div>
-
-        {issue.body ? (
-          <div className="prose prose-sm max-w-none text-gray-600 leading-relaxed">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{issue.body}</ReactMarkdown>
-          </div>
-        ) : (
-          <p className="text-sm text-gray-500 italic font-body">No description provided.</p>
-        )}
-      </div>
-
-      {/* Resolve */}
-      {isAuthenticated && (
-        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-4 mb-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <p className="text-sm font-black text-black font-display">Mark as resolved</p>
-              <p className="text-xs text-gray-500 mt-0.5 font-body">
-                Claim points once you&apos;ve submitted a PR for this issue.
-              </p>
-            </div>
-            {resolveResult ? (
-              <div className="flex items-center gap-2 text-sm">
+        {/* RIGHT COLUMN: Actions, Stats, Hints */}
+        <div className="lg:col-span-4 flex flex-col gap-6">
+          
+          {/* Tile: Resolve (PR Submit) */}
+          <div className="bg-brand border-[3px] border-black rounded-[16px] neo-shadow-lg p-6">
+            <h2 className="text-lg font-black text-black font-display mb-4 uppercase tracking-tight flex items-center gap-2">
+              <CheckCircle className="h-5 w-5" />
+              Mark as Resolved
+            </h2>
+            
+            {!isAuthenticated ? (
+              <div className="bg-white/90 border-2 border-black rounded-[12px] p-4 text-center">
+                <p className="text-xs font-bold text-black mb-3">Sign in to claim points</p>
+                <Link to="/login">
+                  <Button variant="white" size="sm" className="w-full">Sign In</Button>
+                </Link>
+              </div>
+            ) : resolveResult ? (
+              <div className="bg-white border-2 border-black rounded-[12px] p-4">
                 {resolveResult.already_resolved ? (
-                  <span className="flex items-center gap-1.5 font-bold text-gray-500">
-                    <AlertCircle className="h-4 w-4" />
-                    Already resolved
-                  </span>
+                  <div className="flex flex-col items-center gap-2 text-center py-2">
+                    <AlertCircle className="h-8 w-8 text-gray-400" />
+                    <p className="text-sm font-black text-gray-500">Already Resolved</p>
+                  </div>
                 ) : (
-                  <span className="flex items-center gap-1.5 font-black text-black">
-                    <CheckCircle className="h-4 w-4" />
-                    +{resolveResult.points_earned} pts earned!
-                  </span>
+                  <div className="flex flex-col items-center gap-2 text-center py-2 text-green-600">
+                    <CheckCircle className="h-8 w-8" />
+                    <p className="text-lg font-black">+{resolveResult.points_earned} PTS</p>
+                    <p className="text-xs font-bold uppercase tracking-widest text-black/60">Points Earned!</p>
+                  </div>
                 )}
               </div>
             ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                loading={resolveMutation.isPending}
-                onClick={() => resolveMutation.mutate()}
-              >
-                Resolve (+{issue.difficulty_label ? POINTS[issue.difficulty_label] ?? 0 : 0} pts)
-              </Button>
+              <div className="flex flex-col gap-4">
+                <p className="text-xs font-bold text-black/80 font-body leading-snug">
+                  Paste your Pull Request link below to verify your contribution and claim rewards.
+                </p>
+                <input
+                  type="text"
+                  value={prUrl}
+                  onChange={(e) => setPrUrl(e.target.value)}
+                  placeholder="github.com/.../pull/123"
+                  className="w-full bg-white border-2 border-black rounded-[12px] px-3 py-2.5 text-sm font-bold placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-dark transition-all"
+                />
+                <Button
+                  variant="white"
+                  className="w-full py-3 neo-shadow-sm active:shadow-none"
+                  disabled={!prUrl.trim()}
+                  loading={resolveMutation.isPending}
+                  onClick={() => { setResolveError(null); resolveMutation.mutate(); }}
+                >
+                  Claim Rewards
+                </Button>
+                {resolveError && (
+                  <div className="mt-1 px-3 py-2 bg-red-50 border-2 border-black rounded-[12px] text-[10px] font-black text-red-600 flex items-center gap-2">
+                    <AlertCircle className="h-3 w-3" />
+                    {resolveError}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* Hints */}
-      {isAuthenticated && (
-        <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-5">
-          <h2 className="text-sm font-black text-black font-display mb-4 flex items-center gap-2">
-            <Lightbulb className="h-4 w-4 text-warning" />
-            Hints — unlock progressively
-          </h2>
-          <div className="space-y-3">
-            {([1, 2, 3] as const).map((level) => {
-              const hint = hints[level - 1];
-              const locked = level > 1 && !hints[level - 2];
-              return (
-                <div key={level} className="bg-white border-2 border-black rounded-[12px] p-4 border-l-4 border-l-brand neo-shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-black text-black font-display">Hint {level}</span>
-                    {!hint && !locked && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={!!hintLoading[level]}
-                        onClick={() => void handleGetHint(level)}
-                      >
-                        Reveal
-                      </Button>
-                    )}
-                    {locked && (
-                      <span className="text-xs font-bold text-gray-400">
-                        Unlock hint {level - 1} first
-                      </span>
-                    )}
+          {/* Tile: GitHub Link & Author */}
+          <div className="bg-white border-[3px] border-black rounded-[16px] neo-shadow p-6">
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                {issue.author_avatar_url ? (
+                  <img src={issue.author_avatar_url} alt="" className="h-10 w-10 rounded-full border-2 border-black shadow-sm" />
+                ) : (
+                  <div className="h-10 w-10 rounded-full bg-surface border-2 border-black flex items-center justify-center font-black">
+                    {issue.author_username?.charAt(0).toUpperCase()}
                   </div>
-                  {hint ? (
-                    <p className="text-sm text-black leading-relaxed font-body">{hint.text}</p>
-                  ) : !locked ? (
-                    <p className="text-xs text-gray-400 italic font-body">Click reveal to see this hint.</p>
-                  ) : null}
+                )}
+                <div>
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-tighter">Reporter</p>
+                  <p className="text-sm font-black text-black">@{issue.author_username}</p>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+              </div>
+              
+              <div className="h-[2px] bg-black/5" />
 
-      {!isAuthenticated && (
-        <div className="text-center py-8 text-sm text-gray-500 font-body">
-          <Link to="/login" className="text-brand font-bold hover:underline">Sign in</Link> to resolve issues and get hints.
+              <a
+                href={issue.github_url ?? undefined}
+                target="_blank" 
+                rel="noreferrer" 
+                className="group flex items-center justify-between p-3 bg-surface border-2 border-black rounded-[12px] hover:bg-black hover:text-white transition-all neo-shadow-sm active:shadow-none"
+              >
+                <span className="text-xs font-black uppercase tracking-widest">Source Code</span>
+                <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+              </a>
+            </div>
+          </div>
+
+          {/* Tile: Hints */}
+          {isAuthenticated && (
+            <div className="bg-[#F8F8F8] border-[3px] border-black rounded-[16px] neo-shadow p-6 flex-1">
+              <h2 className="text-lg font-black text-black font-display mb-6 uppercase tracking-tight flex items-center gap-2">
+                <Lightbulb className="h-5 w-5 text-warning" />
+                Hints Hub
+              </h2>
+              <div className="flex flex-col gap-4">
+                {([1, 2, 3] as const).map((level) => {
+                  const hint = hints[level - 1];
+                  const locked = level > 1 && !hints[level - 2];
+                  return (
+                    <div key={level} className={`bg-white border-2 border-black rounded-[16px] p-4 transition-all ${locked ? 'opacity-50 grayscale' : 'neo-shadow-sm hover:translate-y-[-2px]'}`}>
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-[10px] font-black uppercase tracking-[0.2em] px-2 py-0.5 bg-surface border border-black rounded-full">Level {level}</span>
+                        {!hint && !locked && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            className="h-7 px-3 text-[10px]"
+                            loading={!!hintLoading[level]}
+                            onClick={() => void handleGetHint(level)}
+                          >
+                            Unlock
+                          </Button>
+                        )}
+                      </div>
+                      {hint ? (
+                        <p className="text-xs text-black leading-relaxed font-body font-bold">{hint.text}</p>
+                      ) : (
+                        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-tight">
+                          {locked ? `Unlock hint ${level - 1} first` : 'Hint hidden...'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
+
+      {/* Warning Modal */}
+      <Modal
+        isOpen={isWarningModalOpen}
+        onClose={() => setIsWarningModalOpen(false)}
+        title="Security Warning"
+      >
+        <div className="flex flex-col gap-5 pt-2">
+          <div className="h-16 w-16 bg-red-100 border-2 border-black rounded-full flex items-center justify-center self-center neo-shadow-sm">
+            <AlertCircle className="h-10 w-10 text-red-600" />
+          </div>
+          <div className="text-center">
+            <p className="font-black text-black text-lg mb-2">Unauthorized Claim Attempt</p>
+            <p className="text-sm text-gray-600 leading-relaxed font-body">
+              {resolveError}
+            </p>
+            <div className="mt-5 p-4 bg-yellow-50 border-2 border-black rounded-[12px] text-xs font-bold text-yellow-900 font-body leading-relaxed">
+              Warning: Attempting to claim points for work that isn&apos;t yours is a violation of our community guidelines. Please ensure you only submit PRs you have personally authored.
+            </div>
+          </div>
+          <Button 
+            variant="primary" 
+            className="w-full mt-2 py-3" 
+            onClick={() => setIsWarningModalOpen(false)}
+          >
+            I Understand
+          </Button>
+        </div>
+      </Modal>
     </main>
   );
 }
