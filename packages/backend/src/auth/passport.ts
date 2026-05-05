@@ -9,7 +9,7 @@ export function configurePassport(): void {
       {
         clientID: process.env.GITHUB_CLIENT_ID!,
         clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-        callbackURL: `${process.env.API_URL ?? `http://localhost:${process.env.PORT ?? 3000}`}/api/auth/github/callback`,
+        callbackURL: `${process.env.API_URL ?? `http://54.204.223.65:${process.env.PORT ?? 3000}`}/api/auth/github/callback`,
       },
       async (_accessToken: string, _refreshToken: string, profile: Profile, done: VerifyCallback) => {
         try {
