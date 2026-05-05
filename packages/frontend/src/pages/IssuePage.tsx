@@ -4,15 +4,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ChevronRight, Lightbulb, CheckCircle, AlertCircle } from 'lucide-react';
+import axios from 'axios';
 import { getRepoIssues } from '../api/repos';
 import { getHint } from '../api/hints';
 import { resolveIssue } from '../api/leaderboard';
 import { useAuthStore } from '../stores/authStore';
-import { Badge, Button, DifficultyBadge, Spinner, Modal } from '../components/ui';
+import { Button, DifficultyBadge, Spinner, Modal } from '../components/ui';
 import { formatDate } from '../utils/format';
 import type { Hint } from '../types';
-
-const POINTS: Record<string, number> = { easy: 10, medium: 25, hard: 50, expert: 100 };
 
 export default function IssuePage() {
   const { owner, name, id } = useParams<{ owner: string; name: string; id: string }>();
@@ -51,8 +50,10 @@ export default function IssuePage() {
       setResolveResult({ points_earned: data.points_earned, already_resolved: data.already_resolved });
       void qc.invalidateQueries({ queryKey: ['leaderboard'] });
     },
-    onError: (err: any) => {
-      const msg = err.response?.data?.error || err.message || 'Failed to resolve issue';
+    onError: (err: unknown) => {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data?.error as string | undefined) ?? err.message ?? 'Failed to resolve issue'
+        : 'Failed to resolve issue';
       setResolveError(msg);
       if (msg.includes('Verification failed')) {
         setIsWarningModalOpen(true);
@@ -224,8 +225,8 @@ export default function IssuePage() {
               
               <div className="h-[2px] bg-black/5" />
 
-              <a 
-                href={issue.github_url} 
+              <a
+                href={issue.github_url ?? undefined}
                 target="_blank" 
                 rel="noreferrer" 
                 className="group flex items-center justify-between p-3 bg-surface border-2 border-black rounded-[12px] hover:bg-black hover:text-white transition-all neo-shadow-sm active:shadow-none"
