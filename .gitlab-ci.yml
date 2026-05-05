@@ -8,6 +8,7 @@ variables:
   DOCKER_TLS_CERTDIR: "/certs"
   BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
   FRONTEND_IMAGE: $CI_REGISTRY_IMAGE/frontend
+  DEPLOY_HOST: devquestdevops.lekh.online
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LINT — runs on every push and merge request

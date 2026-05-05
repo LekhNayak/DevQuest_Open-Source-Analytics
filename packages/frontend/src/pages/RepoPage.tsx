@@ -4,13 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users, Github, ChevronLeft, ChevronRight as ChevronRightIcon } from 'lucide-react';
 import { getRepo, getRepoIssues } from '../api/repos';
 import {
-  IssueRow, DifficultyBadge, Button, EmptyState, LanguageBar, Avatar,
+  IssueRow, Button, EmptyState, LanguageBar, Avatar,
   SkeletonRepoBanner, SkeletonIssueRow,
 } from '../components/ui';
 import { LANGUAGE_COLORS } from '../components/ui/LanguageBar';
-import type { DifficultyLabel } from '../types';
-
-const DIFFICULTIES: DifficultyLabel[] = ['easy', 'medium', 'hard', 'expert'];
 
 type Tab = 'github' | 'contributors';
 

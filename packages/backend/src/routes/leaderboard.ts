@@ -111,6 +111,7 @@ router.post(
   '/resolve',
   authenticateJWT,
   body('issueId').isUUID().withMessage('issueId must be a valid UUID'),
+  body('prUrl').isURL().withMessage('prUrl must be a valid URL'),
   async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -118,10 +119,10 @@ router.post(
       return;
     }
 
-    const { issueId } = req.body as { issueId: string };
+    const { issueId, prUrl } = req.body as { issueId: string; prUrl?: string };
 
     try {
-      const result = await resolveIssue(req.user!.userId, issueId);
+      const result = await resolveIssue(req.user!.userId, issueId, prUrl);
       const ranks  = await getUserRanks(req.user!.userId);
       res.json({
         success: true,
@@ -133,9 +134,15 @@ router.post(
         error: null,
       });
     } catch (err) {
-      if (err instanceof Error && err.message === 'Issue not found') {
-        res.status(404).json({ success: false, data: null, error: 'Issue not found' });
-        return;
+      if (err instanceof Error) {
+        if (err.message === 'Issue not found') {
+          res.status(404).json({ success: false, data: null, error: 'Issue not found' });
+          return;
+        }
+        if (err.message.includes('Verification failed') || err.message === 'Invalid Pull Request URL' || err.message === 'PR URL is required') {
+          res.status(400).json({ success: false, data: null, error: err.message });
+          return;
+        }
       }
       log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
       res.status(500).json({ success: false, data: null, error: 'Internal server error' });

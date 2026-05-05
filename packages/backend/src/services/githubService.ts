@@ -404,6 +404,13 @@ class GitHubService {
     );
   }
 
+  async getPullRequest(owner: string, repo: string, pullNumber: number): Promise<{ author: string }> {
+    const raw = await this.fetch<{ user: { login: string } }>(
+      `/repos/${owner}/${repo}/pulls/${pullNumber}`,
+    );
+    return { author: raw.user.login };
+  }
+
   // ── Rate limit status (for health checks / dashboards) ───────────────────
 
   async getRateLimitStatus(): Promise<{ remaining: number; reset: Date } | null> {

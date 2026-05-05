@@ -1,4 +1,5 @@
 import { pool } from '../db/client';
+import { githubService } from './githubService';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -232,10 +233,50 @@ export async function getUserRanks(userId: string): Promise<UserRanks> {
   };
 }
 
+function parsePullRequestUrl(url: string): { owner: string; repo: string; pullNumber: number } | null {
+  try {
+    const normalized = url.trim().startsWith('http') ? url.trim() : `https://${url.trim()}`;
+    const u = new URL(normalized);
+    if (u.hostname !== 'github.com') return null;
+    const parts = u.pathname.split('/').filter(Boolean); // [owner, repo, 'pull', number]
+    if (parts.length < 4 || parts[2] !== 'pull') return null;
+    const pullNumber = parseInt(parts[3], 10);
+    if (isNaN(pullNumber)) return null;
+    return { owner: parts[0], repo: parts[1], pullNumber };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveIssue(
   userId:  string,
   issueId: string,
+  prUrl?:  string,
 ): Promise<{ points_earned: number; already_resolved: boolean }> {
+  if (!prUrl) throw new Error('PR URL is required');
+
+  const prInfo = parsePullRequestUrl(prUrl);
+  if (!prInfo) throw new Error('Invalid Pull Request URL');
+
+  // Fetch user's github username
+  const { rows: userRows } = await pool.query(
+    'SELECT github_username FROM users WHERE id = $1',
+    [userId],
+  );
+  if (!userRows[0]) throw new Error('User not found');
+  const userGithubUsername = userRows[0].github_username;
+
+  // Verify PR author on GitHub
+  try {
+    const pr = await githubService.getPullRequest(prInfo.owner, prInfo.repo, prInfo.pullNumber);
+    if (pr.author.toLowerCase() !== userGithubUsername.toLowerCase()) {
+      throw new Error(`Verification failed: This PR was raised by @${pr.author}, but you are @${userGithubUsername}`);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Verification failed')) throw err;
+    throw new Error('Failed to verify Pull Request author with GitHub API');
+  }
+
   // Fetch issue difficulty
   const { rows: issueRows } = await pool.query(
     'SELECT difficulty_label FROM issues WHERE id = $1',
@@ -248,11 +289,11 @@ export async function resolveIssue(
 
   // Upsert — no-op if already resolved by this user
   const { rows } = await pool.query(
-    `INSERT INTO leaderboard_scores (user_id, issue_id, points_earned)
-     VALUES ($1, $2, $3)
+    `INSERT INTO leaderboard_scores (user_id, issue_id, points_earned, pr_url)
+     VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_id, issue_id) DO NOTHING
      RETURNING id`,
-    [userId, issueId, points],
+    [userId, issueId, points, prUrl],
   );
 
   return {

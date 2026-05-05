@@ -22,6 +22,7 @@ import leaderboardRouter from './routes/leaderboard';
 import webhooksRouter    from './routes/webhooks';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT ?? 3000;
 const allowedOrigins = [
   process.env.CLIENT_URL,
