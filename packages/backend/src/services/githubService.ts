@@ -404,11 +404,23 @@ class GitHubService {
     );
   }
 
-  async getPullRequest(owner: string, repo: string, pullNumber: number): Promise<{ author: string }> {
-    const raw = await this.fetch<{ user: { login: string } }>(
-      `/repos/${owner}/${repo}/pulls/${pullNumber}`,
-    );
-    return { author: raw.user.login };
+  async getPullRequest(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+  ): Promise<{ author: string; merged: boolean; body: string | null; repoFullName: string }> {
+    const raw = await this.fetch<{
+      user: { login: string };
+      merged: boolean;
+      body: string | null;
+      base: { repo: { full_name: string } };
+    }>(`/repos/${owner}/${repo}/pulls/${pullNumber}`);
+    return {
+      author:       raw.user.login,
+      merged:       raw.merged,
+      body:         raw.body,
+      repoFullName: raw.base.repo.full_name,
+    };
   }
 
   // ── Rate limit status (for health checks / dashboards) ───────────────────

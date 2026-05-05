@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ChevronRight, Lightbulb, CheckCircle, AlertCircle } from 'lucide-react';
+import { ChevronRight, Lightbulb, CheckCircle, AlertCircle, GitPullRequest, GitMerge, ShieldAlert, FileWarning } from 'lucide-react';
 import axios from 'axios';
 import { getRepoIssues } from '../api/repos';
 import { getHint } from '../api/hints';
@@ -280,34 +280,66 @@ export default function IssuePage() {
         </div>
       </div>
 
-      {/* Warning Modal */}
-      <Modal
-        isOpen={isWarningModalOpen}
-        onClose={() => setIsWarningModalOpen(false)}
-        title="Security Warning"
-      >
-        <div className="flex flex-col gap-5 pt-2">
-          <div className="h-16 w-16 bg-red-100 border-2 border-black rounded-full flex items-center justify-center self-center neo-shadow-sm">
-            <AlertCircle className="h-10 w-10 text-red-600" />
-          </div>
-          <div className="text-center">
-            <p className="font-black text-black text-lg mb-2">Unauthorized Claim Attempt</p>
-            <p className="text-sm text-gray-600 leading-relaxed font-body">
-              {resolveError}
-            </p>
-            <div className="mt-5 p-4 bg-yellow-50 border-2 border-black rounded-[12px] text-xs font-bold text-yellow-900 font-body leading-relaxed">
-              Warning: Attempting to claim points for work that isn&apos;t yours is a violation of our community guidelines. Please ensure you only submit PRs you have personally authored.
-            </div>
-          </div>
-          <Button 
-            variant="primary" 
-            className="w-full mt-2 py-3" 
-            onClick={() => setIsWarningModalOpen(false)}
+      {/* Verification Error Modal */}
+      {(() => {
+        const err = resolveError ?? '';
+        let icon = <AlertCircle className="h-10 w-10 text-red-600" />;
+        let iconBg = 'bg-red-100';
+        let title = 'Verification Failed';
+        let tip = '';
+
+        if (err.includes('raised by')) {
+          icon = <ShieldAlert className="h-10 w-10 text-red-600" />;
+          iconBg = 'bg-red-100';
+          title = 'Wrong GitHub Account';
+          tip = 'You can only claim points for PRs authored by your own GitHub account. Log in with the correct account and try again.';
+        } else if (err.includes('not been merged')) {
+          icon = <GitMerge className="h-10 w-10 text-orange-500" />;
+          iconBg = 'bg-orange-100';
+          title = 'PR Not Merged Yet';
+          tip = 'The PR must be merged by the repo maintainer before you can claim points. Come back once it is merged.';
+        } else if (err.includes('issue belongs to')) {
+          icon = <GitPullRequest className="h-10 w-10 text-orange-500" />;
+          iconBg = 'bg-orange-100';
+          title = 'Wrong Repository';
+          tip = 'The PR must be in the same repository as the issue. Make sure you are submitting a PR from the correct repo.';
+        } else if (err.includes('closing keyword')) {
+          icon = <FileWarning className="h-10 w-10 text-yellow-600" />;
+          iconBg = 'bg-yellow-100';
+          title = 'Missing Closing Keyword';
+          tip = `Add a line like "closes #${issue?.external_id}" or "fixes #${issue?.external_id}" to your PR description, then resubmit.`;
+        }
+
+        return (
+          <Modal
+            isOpen={isWarningModalOpen}
+            onClose={() => setIsWarningModalOpen(false)}
+            title={title}
           >
-            I Understand
-          </Button>
-        </div>
-      </Modal>
+            <div className="flex flex-col gap-5 pt-2">
+              <div className={`h-16 w-16 ${iconBg} border-2 border-black rounded-full flex items-center justify-center self-center neo-shadow-sm`}>
+                {icon}
+              </div>
+              <div className="text-center">
+                <p className="font-black text-black text-lg mb-2">{title}</p>
+                <p className="text-sm text-gray-600 leading-relaxed font-body">{err.replace('Verification failed: ', '')}</p>
+                {tip && (
+                  <div className="mt-5 p-4 bg-yellow-50 border-2 border-black rounded-[12px] text-xs font-bold text-yellow-900 font-body leading-relaxed text-left">
+                    {tip}
+                  </div>
+                )}
+              </div>
+              <Button
+                variant="primary"
+                className="w-full mt-2 py-3"
+                onClick={() => setIsWarningModalOpen(false)}
+              >
+                Got it
+              </Button>
+            </div>
+          </Modal>
+        );
+      })()}
     </main>
   );
 }

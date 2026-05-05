@@ -90,6 +90,23 @@ const SEED_REPOS = [
     homepage: 'https://tailwindcss.com',
     github_url: 'https://github.com/tailwindlabs/tailwindcss',
   },
+  {
+    github_id: 1141960251,
+    owner: 'the404packet',
+    name: 'beetle',
+    full_name: 'the404packet/beetle',
+    description: null,
+    language: 'Shell',
+    stars: 1,
+    forks: 0,
+    watchers: 1,
+    open_issues_count: 2,
+    license: 'MIT',
+    topics: [],
+    default_branch: 'main',
+    homepage: null,
+    github_url: 'https://github.com/the404packet/beetle',
+  },
 ];
 
 async function seed() {

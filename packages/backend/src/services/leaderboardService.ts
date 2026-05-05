@@ -266,26 +266,52 @@ export async function resolveIssue(
   if (!userRows[0]) throw new Error('User not found');
   const userGithubUsername = userRows[0].github_username;
 
-  // Verify PR author on GitHub
-  try {
-    const pr = await githubService.getPullRequest(prInfo.owner, prInfo.repo, prInfo.pullNumber);
-    if (pr.author.toLowerCase() !== userGithubUsername.toLowerCase()) {
-      throw new Error(`Verification failed: This PR was raised by @${pr.author}, but you are @${userGithubUsername}`);
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('Verification failed')) throw err;
-    throw new Error('Failed to verify Pull Request author with GitHub API');
-  }
-
-  // Fetch issue difficulty
+  // Fetch issue difficulty, issue number, and its repo full_name together
   const { rows: issueRows } = await pool.query(
-    'SELECT difficulty_label FROM issues WHERE id = $1',
+    `SELECT i.difficulty_label, i.external_id, r.full_name AS repo_full_name
+     FROM issues i
+     JOIN repos r ON r.id = i.repo_id
+     WHERE i.id = $1`,
     [issueId],
   );
   if (!issueRows[0]) throw new Error('Issue not found');
 
-  const label = issueRows[0].difficulty_label as string | null;
-  const points = label ? (POINTS[label] ?? 0) : 0;
+  const label         = issueRows[0].difficulty_label as string | null;
+  const issueNumber   = issueRows[0].external_id      as string;
+  const issueRepoName = issueRows[0].repo_full_name   as string;
+  const points        = label ? (POINTS[label] ?? 0) : 0;
+
+  // Verify PR against GitHub
+  let pr: { author: string; merged: boolean; body: string | null; repoFullName: string };
+  try {
+    pr = await githubService.getPullRequest(prInfo.owner, prInfo.repo, prInfo.pullNumber);
+  } catch {
+    throw new Error('Failed to fetch Pull Request from GitHub API');
+  }
+
+  // Check 1 — authored by the submitting user
+  if (pr.author.toLowerCase() !== userGithubUsername.toLowerCase()) {
+    throw new Error(`Verification failed: This PR was raised by @${pr.author}, but you are @${userGithubUsername}`);
+  }
+
+  // Check 2 — PR must be merged (maintainer approved it)
+  if (!pr.merged) {
+    throw new Error('Verification failed: The PR has not been merged yet');
+  }
+
+  // Check 3 — PR must target the same repo as the issue
+  if (pr.repoFullName.toLowerCase() !== issueRepoName.toLowerCase()) {
+    throw new Error(`Verification failed: The PR is in ${pr.repoFullName} but the issue belongs to ${issueRepoName}`);
+  }
+
+  // Check 4 — PR body must reference the issue number via a closing keyword
+  const closingPattern = new RegExp(
+    `(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issueNumber}\\b`,
+    'i',
+  );
+  if (!pr.body || !closingPattern.test(pr.body)) {
+    throw new Error(`Verification failed: The PR description must contain a closing keyword referencing #${issueNumber} (e.g. "closes #${issueNumber}")`);
+  }
 
   // Upsert — no-op if already resolved by this user
   const { rows } = await pool.query(

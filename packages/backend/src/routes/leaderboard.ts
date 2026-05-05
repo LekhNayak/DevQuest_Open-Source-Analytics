@@ -139,7 +139,7 @@ router.post(
           res.status(404).json({ success: false, data: null, error: 'Issue not found' });
           return;
         }
-        if (err.message.includes('Verification failed') || err.message === 'Invalid Pull Request URL' || err.message === 'PR URL is required') {
+        if (err.message.includes('Verification failed') || err.message === 'Invalid Pull Request URL' || err.message === 'PR URL is required' || err.message === 'Failed to fetch Pull Request from GitHub API') {
           res.status(400).json({ success: false, data: null, error: err.message });
           return;
         }
