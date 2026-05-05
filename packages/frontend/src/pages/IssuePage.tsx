@@ -100,19 +100,17 @@ export default function IssuePage() {
         </div>
 
         <div className="flex items-center gap-3 text-xs text-gray-500 flex-wrap mb-4 font-body">
-          <Badge
-            label={issue.source === 'github' ? 'GitHub' : 'SonarQube'}
-            color={issue.source === 'github' ? '#8b949e' : '#a97bff'}
-          />
+          {issue.source === 'github' && (
+            <Badge
+              label="GitHub"
+              color="#8b949e"
+            />
+          )}
           <span>Opened {formatDate(issue.created_at)}</span>
           {issue.author_username && (
             <span>by <span className="font-bold text-black">{issue.author_username}</span></span>
           )}
-          {issue.sonarqube_file && (
-            <code className="font-mono bg-surface border border-black px-1.5 py-0.5 rounded text-[11px] font-bold">
-              {issue.sonarqube_file}:{issue.sonarqube_line}
-            </code>
-          )}
+
           {issue.github_url && (
             <a href={issue.github_url} target="_blank" rel="noreferrer" className="text-brand font-bold hover:underline">
               View on GitHub →
