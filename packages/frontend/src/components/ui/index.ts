@@ -7,6 +7,7 @@ export { default as EmptyState      } from './EmptyState';
 export { default as IssueRow        } from './IssueRow';
 export { default as LanguageBar     } from './LanguageBar';
 export { default as RepoCard        } from './RepoCard';
+export { default as Modal           } from './Modal';
 export { default as Spinner         } from './Spinner';
 export { default as ToastContainer  } from './Toast';
 export {

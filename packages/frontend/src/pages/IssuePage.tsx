@@ -8,7 +8,7 @@ import { getRepoIssues } from '../api/repos';
 import { getHint } from '../api/hints';
 import { resolveIssue } from '../api/leaderboard';
 import { useAuthStore } from '../stores/authStore';
-import { Badge, Button, DifficultyBadge, Spinner } from '../components/ui';
+import { Badge, Button, DifficultyBadge, Spinner, Modal } from '../components/ui';
 import { formatDate } from '../utils/format';
 import type { Hint } from '../types';
 
@@ -22,6 +22,8 @@ export default function IssuePage() {
   const [hints, setHints] = useState<(Hint | null)[]>([null, null, null]);
   const [hintLoading, setHintLoading] = useState<Record<number, boolean>>({});
   const [prUrl, setPrUrl] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [isWarningModalOpen, setIsWarningModalOpen] = useState(false);
   const [resolveResult, setResolveResult] = useState<{
     points_earned: number;
     already_resolved: boolean;
@@ -45,8 +47,16 @@ export default function IssuePage() {
   const resolveMutation = useMutation({
     mutationFn: () => resolveIssue(id!, prUrl),
     onSuccess: (data) => {
+      setResolveError(null);
       setResolveResult({ points_earned: data.points_earned, already_resolved: data.already_resolved });
       void qc.invalidateQueries({ queryKey: ['leaderboard'] });
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.error || err.message || 'Failed to resolve issue';
+      setResolveError(msg);
+      if (msg.includes('Verification failed')) {
+        setIsWarningModalOpen(true);
+      }
     },
   });
 
@@ -169,10 +179,17 @@ export default function IssuePage() {
                   size="sm"
                   disabled={!prUrl.trim()}
                   loading={resolveMutation.isPending}
-                  onClick={() => resolveMutation.mutate()}
+                  onClick={() => { setResolveError(null); resolveMutation.mutate(); }}
                 >
                   Resolve (+{issue.difficulty_label ? POINTS[issue.difficulty_label] ?? 0 : 0} pts)
                 </Button>
+              </div>
+            )}
+            
+            {resolveError && (
+              <div className="mt-2 px-3 py-2 bg-red-50 border-2 border-black rounded-[12px] text-xs font-bold text-red-600 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4" />
+                {resolveError}
               </div>
             )}
           </div>
@@ -227,6 +244,35 @@ export default function IssuePage() {
           <Link to="/login" className="text-brand font-bold hover:underline">Sign in</Link> to resolve issues and get hints.
         </div>
       )}
+
+      {/* Warning Modal */}
+      <Modal
+        isOpen={isWarningModalOpen}
+        onClose={() => setIsWarningModalOpen(false)}
+        title="Security Warning"
+      >
+        <div className="flex flex-col gap-5 pt-2">
+          <div className="h-16 w-16 bg-red-100 border-2 border-black rounded-full flex items-center justify-center self-center neo-shadow-sm">
+            <AlertCircle className="h-10 w-10 text-red-600" />
+          </div>
+          <div className="text-center">
+            <p className="font-black text-black text-lg mb-2">Unauthorized Claim Attempt</p>
+            <p className="text-sm text-gray-600 leading-relaxed font-body">
+              {resolveError}
+            </p>
+            <div className="mt-5 p-4 bg-yellow-50 border-2 border-black rounded-[12px] text-xs font-bold text-yellow-900 font-body leading-relaxed">
+              Warning: Attempting to claim points for work that isn&apos;t yours is a violation of our community guidelines. Please ensure you only submit PRs you have personally authored.
+            </div>
+          </div>
+          <Button 
+            variant="primary" 
+            className="w-full mt-2 py-3" 
+            onClick={() => setIsWarningModalOpen(false)}
+          >
+            I Understand
+          </Button>
+        </div>
+      </Modal>
     </main>
   );
 }
