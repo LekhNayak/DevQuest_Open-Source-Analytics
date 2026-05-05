@@ -1,7 +1,7 @@
 {
   "Changes": [
     {
-      "Action": "CREATE",
+      "Action": "DELETE",
       "ResourceRecordSet": {
         "Name": "devquest.lekh.online",
         "Type": "A",
