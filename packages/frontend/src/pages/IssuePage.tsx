@@ -21,6 +21,7 @@ export default function IssuePage() {
 
   const [hints, setHints] = useState<(Hint | null)[]>([null, null, null]);
   const [hintLoading, setHintLoading] = useState<Record<number, boolean>>({});
+  const [prUrl, setPrUrl] = useState('');
   const [resolveResult, setResolveResult] = useState<{
     points_earned: number;
     already_resolved: boolean;
@@ -42,7 +43,7 @@ export default function IssuePage() {
   }, [issue]);
 
   const resolveMutation = useMutation({
-    mutationFn: () => resolveIssue(id!),
+    mutationFn: () => resolveIssue(id!, prUrl),
     onSuccess: (data) => {
       setResolveResult({ points_earned: data.points_earned, already_resolved: data.already_resolved });
       void qc.invalidateQueries({ queryKey: ['leaderboard'] });
@@ -130,15 +131,16 @@ export default function IssuePage() {
       {/* Resolve */}
       {isAuthenticated && (
         <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-4 mb-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex flex-col gap-4">
             <div>
               <p className="text-sm font-black text-black font-display">Mark as resolved</p>
               <p className="text-xs text-gray-500 mt-0.5 font-body">
                 Claim points once you&apos;ve submitted a PR for this issue.
               </p>
             </div>
+
             {resolveResult ? (
-              <div className="flex items-center gap-2 text-sm">
+              <div className="flex items-center gap-2 text-sm pt-2">
                 {resolveResult.already_resolved ? (
                   <span className="flex items-center gap-1.5 font-bold text-gray-500">
                     <AlertCircle className="h-4 w-4" />
@@ -152,14 +154,26 @@ export default function IssuePage() {
                 )}
               </div>
             ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                loading={resolveMutation.isPending}
-                onClick={() => resolveMutation.mutate()}
-              >
-                Resolve (+{issue.difficulty_label ? POINTS[issue.difficulty_label] ?? 0 : 0} pts)
-              </Button>
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex-1 min-w-[240px]">
+                  <input
+                    type="text"
+                    value={prUrl}
+                    onChange={(e) => setPrUrl(e.target.value)}
+                    placeholder="Link to your PR (e.g. github.com/owner/repo/pull/123)"
+                    className="w-full bg-surface border-2 border-black rounded-[12px] px-3 py-2 text-sm font-bold placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand transition-all"
+                  />
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!prUrl.trim()}
+                  loading={resolveMutation.isPending}
+                  onClick={() => resolveMutation.mutate()}
+                >
+                  Resolve (+{issue.difficulty_label ? POINTS[issue.difficulty_label] ?? 0 : 0} pts)
+                </Button>
+              </div>
             )}
           </div>
         </div>
