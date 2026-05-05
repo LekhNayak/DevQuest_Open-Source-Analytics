@@ -40,12 +40,16 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
 
   try {
     const { rows: existing } = await pool.query(
-      'SELECT id FROM users WHERE uid = $1 AND id != $2',
-      [uid, req.user!.userId],
+      'SELECT id, uid, github_username FROM users WHERE (uid = $1 OR github_username = $2) AND id != $3',
+      [uid, githubUsername, req.user!.userId],
     );
 
     if (existing.length > 0) {
-      res.status(409).json({ success: false, data: null, error: 'This UID is already registered' });
+      const conflict = existing[0];
+      const msg = conflict.uid === uid
+        ? 'This college UID is already registered'
+        : 'This GitHub username is already linked to another account';
+      res.status(409).json({ success: false, data: null, error: msg });
       return;
     }
 

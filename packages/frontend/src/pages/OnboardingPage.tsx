@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
+import axios from 'axios';
 import { useAuthStore } from '../stores/authStore';
 import { completeOnboarding, getMe } from '../api/auth';
 import { Button } from '../components/ui';
@@ -52,7 +53,10 @@ export default function OnboardingPage() {
       navigate('/dashboard', { replace: true });
     },
     onError: (err: unknown) => {
-      setApiError(err instanceof Error ? err.message : 'Something went wrong');
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data?.error as string | undefined) ?? err.message
+        : 'Something went wrong';
+      setApiError(msg ?? null);
     },
   });
 

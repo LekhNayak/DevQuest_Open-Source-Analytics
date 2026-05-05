@@ -11,6 +11,7 @@ type Mode = 'signin' | 'signup';
 
 export default function LoginPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
   const { setToken, setUser } = useAuthStore();
   const navigate = useNavigate();
 
@@ -21,7 +22,7 @@ export default function LoginPage() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => { document.title = 'Sign in — DevQuest'; }, []);
-  useEffect(() => { if (isAuthenticated) navigate('/dashboard', { replace: true }); }, [isAuthenticated, navigate]);
+  useEffect(() => { if (isAuthenticated) navigate(user?.profile_complete ? '/dashboard' : '/onboarding', { replace: true }); }, [isAuthenticated, navigate, user]);
 
   const mutation = useMutation({
     mutationFn: () =>
