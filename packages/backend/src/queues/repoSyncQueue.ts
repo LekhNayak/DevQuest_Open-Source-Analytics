@@ -18,6 +18,9 @@ const connection = {
   password:             _url.password || undefined,
   username:             _url.username || undefined,
   maxRetriesPerRequest: null as null,
+  enableOfflineQueue:   false,
+  retryStrategy:        (times: number) => Math.min(times * 100, 3000),
+  ...((_url.protocol === 'rediss:') && { tls: {} }),
 };
 
 // ─── Job data shapes ──────────────────────────────────────────────────────────
