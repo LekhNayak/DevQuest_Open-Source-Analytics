@@ -61,7 +61,7 @@ async function syncLanguages(repoId: string, owner: string, repo: string): Promi
 
 // ─── Contributors ─────────────────────────────────────────────────────────────
 
-async function syncContributors(repoId: string, owner: string, repo: string): Promise<void> {
+export async function syncContributors(repoId: string, owner: string, repo: string): Promise<void> {
   const contributors = await githubService.getRepoContributors(owner, repo);
 
   await pool.query('DELETE FROM repo_contributors WHERE repo_id = $1', [repoId]);

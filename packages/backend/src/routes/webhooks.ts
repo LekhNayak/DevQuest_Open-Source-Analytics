@@ -117,7 +117,7 @@ async function queueRepoJobs(
       jobName === 'sync-issues'
         ? { repoId, owner, name }
         : { repoId, fullName },
-      { jobId: `${jobName}:${fullName}` },
+      { jobId: `${jobName}_${fullName.replace('/', '_')}` },
     ).catch((err: Error) => log.warn('WEBHOOK', `Failed to queue ${jobName}: ${err.message}`));
   }
 

@@ -379,7 +379,7 @@ router.get(
       // Cache miss — fetch from GitHub, upsert, then re-query for consistent shape
       if (!rows[0]) {
         const repoData = await githubService.getRepo(owner, repo);
-        await upsertRepo(repoData);
+        const { id: newRepoId } = await upsertRepo(repoData);
 
         ({ rows } = await pool.query(
           `SELECT r.*,
@@ -389,6 +389,13 @@ router.get(
            WHERE r.full_name = $1`,
           [`${owner}/${repo}`],
         ));
+
+        // Queue contributors sync for newly added repos
+        repoSyncQueue.add(
+          'sync-contributors',
+          { repoId: newRepoId, owner, name: repo },
+          { jobId: `sync-contributors_${owner}_${repo}` },
+        ).catch((err: Error) => log.warn('REPOS', `Failed to queue contributors sync: ${err.message}`));
       }
 
       if (!rows[0]) {
@@ -396,14 +403,27 @@ router.get(
         return;
       }
 
+      const repoId = rows[0].id as string;
+      const existingContributors = rows[0].contributors as unknown[];
+
+      // Queue contributors sync if none are stored yet (covers existing repos in DB)
+      if (!Array.isArray(existingContributors) || existingContributors.length === 0) {
+        repoSyncQueue.add(
+          'sync-contributors',
+          { repoId, owner, name: repo },
+          { jobId: `sync-contributors_${owner}_${repo}` },
+        ).catch((err: Error) => log.warn('REPOS', `Failed to queue contributors sync: ${err.message}`));
+      }
+
       // Non-blocking background issues sync — jobId prevents duplicates in-flight
       repoSyncQueue.add(
         'sync-issues',
-        { repoId: rows[0].id as string, owner, name: repo },
-        { jobId: `sync-issues:${owner}/${repo}` },
+        { repoId, owner, name: repo },
+        { jobId: `sync-issues_${owner}_${repo}` },
       ).catch((err: Error) => log.warn('REPOS', `Failed to queue sync: ${err.message}`));
 
       res.json({ success: true, data: rows[0] });
+
     } catch (err) {
       if (err instanceof RateLimitError) {
         res.status(429).json({ success: false, error: err.message, retryAfter: err.retryAfter });
@@ -471,14 +491,14 @@ router.get(
             repoSyncQueue.add(
               'sync-github-remaining',
               { repoId, owner, name: repo },
-              { jobId: `sync-github-remaining:${owner}/${repo}` },
+              { jobId: `sync-github-remaining_${owner}_${repo}` },
             ).catch(() => undefined);
           } else if (!lastSyncedAt) {
             // Partial sync (pages 3+ not done yet) — re-queue remaining if not already queued
             repoSyncQueue.add(
               'sync-github-remaining',
               { repoId, owner, name: repo },
-              { jobId: `sync-github-remaining:${owner}/${repo}` },
+              { jobId: `sync-github-remaining_${owner}_${repo}` },
             ).catch(() => undefined);
           } else {
             // Fully synced — incremental: only issues changed since last sync
