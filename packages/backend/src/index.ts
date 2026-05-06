@@ -26,6 +26,7 @@ const allowedOrigins = [
   process.env.CLIENT_URL,
   "https://devquest.lekh.online",
   "https://devquest.vercel.app",
+  "https://open-source-analytics-platform-devo.vercel.app",
 ].filter((origin): origin is string => Boolean(origin));
 
 // Security
