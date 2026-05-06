@@ -122,7 +122,7 @@ export default function HomePage() {
             className="text-5xl font-black text-black font-display leading-tight mb-4"
           >
             Find Open Source Issues<br />
-            <span className="text-brand">That Match Your Skill & I_nteret</span>
+            <span className="text-brand">That Match Your Skill</span>
           </motion.h1>
           <motion.p
             initial={{ opacity: 0, y: 20 }}
