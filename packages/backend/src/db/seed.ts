@@ -100,7 +100,7 @@ const SEED_REPOS = [
     stars: 1,
     forks: 0,
     watchers: 1,
-    open_issues_count: 2,
+    open_issues_count: 1,
     license: 'MIT',
     topics: [],
     default_branch: 'main',
