@@ -1,3 +1,5 @@
+<a href="https://devquest.lekh.online"><img src="docs/banner.png" alt="DevQuest banner: the hexagon logo, the line 'Merged pull requests, ranked for your college', the catalog issue bonuses Easy +10, Medium +25, Hard +50 and Expert +100, and the College, Branch, Year and Branch-Year leaderboard groups" width="100%"></a>
+
 # DevQuest
 
 DevQuest ranks a college's students by the pull requests they get merged into open-source projects, and helps them find issues to start with.
