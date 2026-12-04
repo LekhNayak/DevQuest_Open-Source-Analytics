@@ -167,7 +167,7 @@ To sign in with GitHub and earn points locally, you also need a GitHub OAuth app
 
 ## Authors
 
-Built by [Lekh Nayak](https://github.com/LekhNayak) and Somanshu Mahajan.
+Built by [Lekh Nayak](https://github.com/LekhNayak) and [Somanshu Mahajan](https://github.com/the404packet).
 
 ## License
 
