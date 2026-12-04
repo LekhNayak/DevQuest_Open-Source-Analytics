@@ -13,7 +13,7 @@ import type { RepoSummary } from '../../types';
  */
 export type RepoCardRepo =
   Pick<RepoSummary, 'owner' | 'name' | 'full_name' | 'stars'> &
-  Partial<Pick<RepoSummary, 'description' | 'language' | 'forks' | 'open_issues' | 'topics' | 'updated_at' | 'inCatalog'>> & {
+  Partial<Pick<RepoSummary, 'description' | 'language' | 'forks' | 'open_issues' | 'github_open_issues' | 'topics' | 'updated_at' | 'inCatalog'>> & {
     open_issues_count?: number;
   };
 
@@ -24,7 +24,8 @@ const pill = 'flex items-center gap-1 font-bold px-2 py-1 border-2 border-black 
 export default function RepoCard({ repo, className }: RepoCardProps) {
   const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
   const topics = repo.topics ?? [];
-  const openIssues = repo.open_issues ?? repo.open_issues_count;
+  // Prefer GitHub's own count (what users see on GitHub), then the imported count.
+  const openIssues = repo.github_open_issues ?? repo.open_issues ?? repo.open_issues_count;
   const notInCatalog = repo.inCatalog === false;
 
   return (

@@ -6,22 +6,30 @@ import {
   ChevronLeft, ChevronRight as ChevronRightIcon, Trophy,
 } from 'lucide-react';
 import {
-  getRepoDetail, getRepoIssuesV2, getRepoStats, getContributors, watchRepo, unwatchRepo, refreshRepo,
+  getRepoDetail, getRepoStats, getContributors, watchRepo, unwatchRepo, refreshRepo,
 } from '../api/repos';
+import { listIssues } from '../api/issues';
 import { getApiErrorMessage, getApiErrorStatus } from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 import { toast } from '../lib/toast';
+import { formatRelative } from '../utils/format';
 import {
   IssueRow, Button, EmptyState, ErrorState, LanguageBar, Avatar,
   SkeletonRepoBanner, SkeletonIssueRow,
 } from '../components/ui';
 import { LANGUAGE_COLORS } from '../components/ui/LanguageBar';
 import RepoCommunity from '../components/stats/RepoCommunity';
-import type { RepoDetail } from '../types';
+import type { IssueSort, RepoDetail } from '../types';
 
 type Tab = 'github' | 'contributors' | 'community';
 
 const ISSUES_PER_PAGE = 15;
+const ISSUE_SORTS: { value: IssueSort; label: string }[] = [
+  { value: 'recommended', label: 'Recommended' },
+  { value: 'newest',      label: 'Newest' },
+  { value: 'easiest',     label: 'Easiest' },
+  { value: 'discussed',   label: 'Most discussed' },
+];
 // Detail polling while the repo is still syncing: back off 3s, 4.8s, 7.7s ... capped, then give up.
 const POLL_BASE_MS = 3000;
 const POLL_FACTOR = 1.6;
@@ -42,6 +50,7 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [tab, setTab] = useState<Tab>('github');
   const [githubPage, setGithubPage] = useState(1);
+  const [githubSort, setGithubSort] = useState<IssueSort>('recommended');
   const pollBaseRef = useRef(0);
 
   const repoKey = ['repo', owner, name] as const;
@@ -93,8 +102,13 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
     isFetching: githubIssuesFetching,
     isPlaceholderData: githubIssuesStale,
   } = useQuery({
-    queryKey: [...repoKey, 'issues', 'open', githubPage],
-    queryFn: () => getRepoIssuesV2(owner, name, { state: 'open', page: githubPage, limit: ISSUES_PER_PAGE }),
+    queryKey: [...repoKey, 'issues', 'catalog', githubSort, githubPage],
+    queryFn: () => listIssues({
+      repo: `${owner}/${name}`,
+      sort: githubSort,
+      page: githubPage,
+      limit: ISSUES_PER_PAGE,
+    }),
     enabled: tab === 'github',
     placeholderData: keepPreviousData,
   });
@@ -199,8 +213,15 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
   const githubTotalPages = githubPagination
     ? (githubPagination.totalPages ?? Math.ceil(githubPagination.total / (githubPagination.limit || ISSUES_PER_PAGE)))
     : 1;
-  // Single source of truth for the open-issue count: the DB-derived value (not GitHub's own counter).
-  const openIssueCount: number | undefined = repo.open_issues ?? githubPagination?.total;
+  // Headline count: GitHub's own open-issue count (what GitHub shows), else the imported count.
+  const headlineIssueCount: number | undefined = repo.github_open_issues ?? repo.open_issues ?? githubPagination?.total;
+  // Sync status for the issue list: imported vs. GitHub's total, and whether the last sync failed.
+  const githubOpenIssues = repo.github_open_issues ?? null;
+  const importedIssues = repo.open_issues ?? githubPagination?.total;
+  const importing = githubOpenIssues !== null && repo.issues_backfill_complete === false;
+  const lastErrorAt = repo.issues_last_error_at ?? null;
+  const syncFailing = !!lastErrorAt && (!repo.issues_synced_at
+    || new Date(lastErrorAt).getTime() > new Date(repo.issues_synced_at).getTime());
   const isSyncing = repo.sync_state === 'pending' || repo.sync_state === 'syncing';
   const syncErrored = repo.sync_state === 'error';
   const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
@@ -276,9 +297,9 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
           <span className={`${chip} bg-white`}>
             <GitFork className="h-4 w-4" /> {repo.forks.toLocaleString()}
           </span>
-          {openIssueCount !== undefined && (
+          {headlineIssueCount !== undefined && (
             <span className={`${chip} bg-brand text-black`}>
-              {openIssueCount.toLocaleString()} open {openIssueCount === 1 ? 'issue' : 'issues'}
+              {headlineIssueCount.toLocaleString()} open {headlineIssueCount === 1 ? 'issue' : 'issues'}
             </span>
           )}
           {isSyncing && (
@@ -316,7 +337,7 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
       {/* Tabs */}
       <div className="flex gap-0 border-b-2 border-black mb-0 overflow-x-auto" role="tablist">
         {([
-          { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: githubPagination?.total ?? openIssueCount },
+          { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: headlineIssueCount },
           { key: 'contributors', icon: <Users className="h-4 w-4" />, label: 'Contributors', count: contributors?.length },
           { key: 'community', icon: <Trophy className="h-4 w-4" />, label: 'Community', count: communityStats?.community.members },
         ] as const).map(({ key, icon, label, count }) => (
@@ -345,6 +366,35 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
       {/* GitHub Issues panel */}
       {tab === 'github' && (
         <div className="bg-white border-[3px] border-black rounded-b-neo rounded-tr-neo overflow-hidden">
+          {syncFailing && (
+            <div role="alert" className="flex items-start gap-2 px-4 py-2.5 border-b-2 border-black bg-amber-100 text-xs font-bold text-black">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-px" aria-hidden />
+              <span className="break-words">Issue sync is failing: {repo.issues_last_error ?? 'unknown error'}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-3 border-b-2 border-black bg-surface">
+            <p className="text-xs font-bold text-gray-500">
+              {importing
+                ? `Importing… ${importedIssues} of ${githubOpenIssues}`
+                : githubOpenIssues !== null
+                  ? `Showing ${importedIssues} of ${githubOpenIssues} open issues`
+                  : `${importedIssues} open issues imported`}
+              {repo.issues_synced_at && ` · Synced ${formatRelative(repo.issues_synced_at)}`}
+            </p>
+            <label className="flex items-center gap-2 text-xs font-bold text-gray-500">
+              Sort
+              <select
+                value={githubSort}
+                onChange={(e) => {
+                  setGithubSort(e.target.value as IssueSort);
+                  setGithubPage(1);
+                }}
+                className="bg-white border-2 border-black rounded-[12px] neo-shadow-sm px-3 py-1.5 text-xs font-bold text-black focus:outline-none focus:ring-2 focus:ring-brand"
+              >
+                {ISSUE_SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </label>
+          </div>
           {githubIssuesLoading ? (
             <div>
               {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
@@ -371,7 +421,7 @@ function RepoPageContent({ owner, name }: { owner: string; name: string }) {
             <>
               <div className={githubIssuesStale ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
                 {githubIssues.map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} repoOwner={owner} repoName={name} />
+                  <IssueRow key={issue.id} issue={issue} repoOwner={owner} repoName={name} beginner={issue.is_beginner} />
                 ))}
               </div>
               {githubPagination && githubTotalPages > 1 && (
