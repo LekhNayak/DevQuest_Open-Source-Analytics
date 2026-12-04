@@ -11,21 +11,25 @@ interface PageParams {
   limit?: number;
 }
 
+/** @deprecated Use getLeaderboardV2 (api/groups.ts). */
 export async function getOverall(params?: PageParams): Promise<PaginatedLeaderboard> {
   const { data } = await apiClient.get<ApiSuccess<PaginatedLeaderboard>>('/leaderboard/overall', { params });
   return data.data;
 }
 
+/** @deprecated Use getLeaderboardV2 (api/groups.ts). */
 export async function getBranch(branch: string, params?: PageParams): Promise<PaginatedLeaderboard> {
   const { data } = await apiClient.get<ApiSuccess<PaginatedLeaderboard>>(`/leaderboard/branch/${branch}`, { params });
   return data.data;
 }
 
+/** @deprecated Use getLeaderboardV2 (api/groups.ts). */
 export async function getYear(year: string, params?: PageParams): Promise<PaginatedLeaderboard> {
   const { data } = await apiClient.get<ApiSuccess<PaginatedLeaderboard>>(`/leaderboard/year/${year}`, { params });
   return data.data;
 }
 
+/** @deprecated Use getLeaderboardV2 (api/groups.ts). */
 export async function getBranchYear(branch: string, year: string, params?: PageParams): Promise<PaginatedLeaderboard> {
   const { data } = await apiClient.get<ApiSuccess<PaginatedLeaderboard>>(
     `/leaderboard/branch/${branch}/year/${year}`,
@@ -34,6 +38,7 @@ export async function getBranchYear(branch: string, year: string, params?: PageP
   return data.data;
 }
 
+/** @deprecated Use getLeaderboardV2 (api/groups.ts). */
 export async function getMyRank(): Promise<UserRanks> {
   const { data } = await apiClient.get<ApiSuccess<UserRanks>>('/leaderboard/my-rank');
   return data.data;

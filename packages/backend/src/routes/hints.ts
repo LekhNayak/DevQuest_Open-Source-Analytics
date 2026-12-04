@@ -34,8 +34,7 @@ async function handleHintRequest(
   try {
     // Fetch issue from DB
     const { rows: issueRows } = await pool.query<HintIssueData & { id: string }>(
-      `SELECT id, title, source, body,
-              sonarqube_type, sonarqube_file, sonarqube_component
+      `SELECT id, title, source, body
        FROM issues WHERE id = $1`,
       [issueId],
     );

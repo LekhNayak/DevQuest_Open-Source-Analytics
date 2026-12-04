@@ -98,7 +98,9 @@ build:frontend:
 #   GITHUB_API_TOKEN
 #   GROQ_API_KEY
 #   JWT_SECRET
+#   TOKEN_ENCRYPTION_KEY  AES-256-GCM key for stored GitHub tokens (openssl rand -base64 32)
 #   COLLEGE_NAME
+#   SCORING_MIN_REPO_STARS / BACKFILL_DAYS  optional, default 10 / 365
 # ─────────────────────────────────────────────────────────────────────────────
 
 deploy:production:
@@ -129,4 +131,8 @@ deploy:production:
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'GROQ_API_KEY=${GROQ_API_KEY}' >> /app/.env"
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'JWT_SECRET=${JWT_SECRET}' >> /app/.env"
     - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'COLLEGE_NAME=${COLLEGE_NAME}' >> /app/.env"
-    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com && docker pull 192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/backend:latest && docker pull 192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/frontend:latest && cd /app && BACKEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/backend FRONTEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/frontend DEPLOY_HOST=$DEPLOY_HOST docker-compose up -d --remove-orphans && docker image prune -f"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'TOKEN_ENCRYPTION_KEY=${TOKEN_ENCRYPTION_KEY}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'SCORING_MIN_REPO_STARS=${SCORING_MIN_REPO_STARS:-10}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'BACKFILL_DAYS=${BACKFILL_DAYS:-365}' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "echo 'RUN_INLINE_WORKER=false' >> /app/.env"
+    - ssh -i /tmp/deploy_key $DEPLOY_USER@$DEPLOY_HOST "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 192573502273.dkr.ecr.us-east-1.amazonaws.com && docker pull 192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/backend:latest && docker pull 192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/frontend:latest && cd /app && BACKEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/backend FRONTEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/frontend DEPLOY_HOST=$DEPLOY_HOST docker-compose run --rm -T backend node dist/db/migrate.js && BACKEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/backend FRONTEND_IMAGE=192573502273.dkr.ecr.us-east-1.amazonaws.com/devquest/frontend DEPLOY_HOST=$DEPLOY_HOST docker-compose up -d --remove-orphans && docker image prune -f"

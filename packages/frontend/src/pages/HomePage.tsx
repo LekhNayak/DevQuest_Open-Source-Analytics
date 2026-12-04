@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { useDebounce } from '../hooks/useDebounce';
-import { listRepos, searchRepos } from '../api/repos';
-import { RepoCard, EmptyState, SkeletonRepoCard } from '../components/ui';
+import { listRepos, searchReposV2 } from '../api/repos';
+import { RepoCard, EmptyState, ErrorState, SkeletonRepoCard } from '../components/ui';
+import type { RepoCardRepo } from '../components/ui/RepoCard';
 import Button from '../components/ui/Button';
-import { Search, SlidersHorizontal } from 'lucide-react';
-import type { Repo } from '../types';
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const LANGUAGES = ['JavaScript', 'TypeScript', 'Python', 'Go', 'Rust', 'Java', 'C++', 'Ruby', 'PHP', 'C'];
 const SORT_OPTIONS = [
@@ -18,45 +18,12 @@ const SORT_OPTIONS = [
 ] as const;
 type SortOption = typeof SORT_OPTIONS[number]['value'];
 
-type RepoCardData = {
-  owner: string;
-  name: string;
-  full_name: string;
-  description: string | null;
-  language: string | null;
-  stars: number;
-  forks: number;
-  open_issues_count: number;
-  topics: string[];
-  updated_at: string;
-};
+// GitHub search returns 30 per page and only exposes the first 1000 results.
+const SEARCH_PAGE_SIZE = 30;
+const SEARCH_MAX_RESULTS = 1000;
 
-function adaptSearchRepo(r: {
-  id: number;
-  full_name: string;
-  name: string;
-  owner: { login: string };
-  description: string | null;
-  language: string | null;
-  stargazers_count: number;
-  forks_count: number;
-  open_issues_count: number;
-  topics: string[];
-  pushed_at?: string;
-  updated_at?: string;
-}): RepoCardData {
-  return {
-    owner: r.owner.login,
-    name: r.name,
-    full_name: r.full_name,
-    description: r.description,
-    language: r.language,
-    stars: r.stargazers_count,
-    forks: r.forks_count,
-    open_issues_count: r.open_issues_count,
-    topics: r.topics ?? [],
-    updated_at: r.pushed_at ?? r.updated_at ?? new Date().toISOString(),
-  };
+function openIssuesOf(r: RepoCardRepo): number {
+  return r.open_issues ?? r.open_issues_count ?? 0;
 }
 
 export default function HomePage() {
@@ -66,6 +33,13 @@ export default function HomePage() {
   const debouncedQ = useDebounce(q);
   const [language, setLanguage] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('stars');
+  const listSectionRef = useRef<HTMLElement | null>(null);
+
+  // Search page is tied to the query it was chosen for, so a new query always starts at page 1
+  // without an extra fetch of (newQuery, oldPage).
+  const [pageState, setPageState] = useState({ q: '', page: 1 });
+  const searchPage = pageState.q === debouncedQ ? pageState.page : 1;
+  const goToSearchPage = (page: number) => setPageState({ q: debouncedQ, page });
 
   useEffect(() => {
     document.title = debouncedQ
@@ -73,42 +47,45 @@ export default function HomePage() {
       : 'Explore Repositories — DevQuest';
   }, [debouncedQ]);
 
-  const { data: listData, isLoading: listLoading } = useQuery({
+  const listQuery = useQuery({
     queryKey: ['repos', 'list', language],
     queryFn: () => listRepos({ language: language || undefined, limit: 50 }),
     enabled: !debouncedQ,
+    placeholderData: keepPreviousData,
   });
 
-  const { data: searchData, isLoading: searchLoading } = useQuery({
-    queryKey: ['repos', 'search', debouncedQ],
-    queryFn: () => searchRepos(debouncedQ),
+  const searchQuery = useQuery({
+    queryKey: ['repos', 'search', debouncedQ, searchPage],
+    queryFn: () => searchReposV2(debouncedQ, searchPage),
     enabled: !!debouncedQ,
+    // Keep the previous page while paging, but never show results of a different search term.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === debouncedQ ? keepPreviousData(prev) : undefined,
   });
 
-  const isLoading = debouncedQ ? searchLoading : listLoading;
+  const active = debouncedQ ? searchQuery : listQuery;
+  const isLoading = active.isLoading;
+  const isError = active.isError && !active.data;
 
-  const rawRepos: RepoCardData[] = debouncedQ
-    ? (searchData?.items ?? []).map(adaptSearchRepo)
-    : (listData?.repos ?? []).map((r: Repo) => ({
-        owner: r.owner,
-        name: r.name,
-        full_name: r.full_name,
-        description: r.description,
-        language: r.language,
-        stars: r.stars,
-        forks: r.forks,
-        open_issues_count: r.open_issues_count,
-        topics: r.topics,
-        updated_at: r.updated_at,
-      }));
+  const searchData = searchQuery.data;
+  const totalCount = searchData?.totalCount ?? 0;
 
-  const repos = [...rawRepos].sort((a, b) => {
-    if (sortBy === 'stars')   return b.stars - a.stars;
-    if (sortBy === 'forks')   return b.forks - a.forks;
-    if (sortBy === 'issues')  return b.open_issues_count - a.open_issues_count;
-    if (sortBy === 'updated') return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-    return 0;
-  });
+  const repos: RepoCardRepo[] = debouncedQ
+    ? (searchData?.repos ?? [])
+    : [...(listQuery.data?.repos ?? [])].sort((a, b) => {
+        if (sortBy === 'stars')   return b.stars - a.stars;
+        if (sortBy === 'forks')   return (b.forks ?? 0) - (a.forks ?? 0);
+        if (sortBy === 'issues')  return openIssuesOf(b) - openIssuesOf(a);
+        if (sortBy === 'updated') return new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime();
+        return 0;
+      });
+
+  const hasNextSearchPage =
+    searchPage * SEARCH_PAGE_SIZE < Math.min(totalCount, SEARCH_MAX_RESULTS);
+
+  function scrollToRepos() {
+    listSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   return (
     <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8">
@@ -138,17 +115,22 @@ export default function HomePage() {
             transition={{ duration: 0.3, delay: 0.2 }}
             className="flex items-center justify-center gap-4 flex-wrap"
           >
-            <Button variant="primary" size="lg" onClick={() => navigate('/leaderboard')}>Browse Repos ↓</Button>
+            <Button variant="primary" size="lg" onClick={scrollToRepos}>Browse Repos ↓</Button>
             <Button variant="white" size="lg" onClick={() => navigate('/login')}>Start Contributing →</Button>
           </motion.div>
         </section>
       )}
 
+      <section ref={listSectionRef} id="repos" className="scroll-mt-24">
       {/* Search results heading */}
       {debouncedQ && (
         <div className="mb-6">
           <h1 className="text-2xl font-black text-black font-display">Results for &ldquo;{debouncedQ}&rdquo;</h1>
-          <p className="text-gray-500 text-sm font-body mt-1">{searchData?.total_count?.toLocaleString() ?? '…'} repositories found</p>
+          {!searchQuery.isError && (
+            <p className="text-gray-500 text-sm font-body mt-1">
+              {searchData ? totalCount.toLocaleString() : '…'} {totalCount === 1 ? 'repository' : 'repositories'} found
+            </p>
+          )}
         </div>
       )}
 
@@ -215,7 +197,16 @@ export default function HomePage() {
         </div>
       )}
 
-      {!isLoading && repos.length === 0 && (
+      {isError && (
+        <ErrorState
+          title={debouncedQ ? 'Search failed' : 'Could not load repositories'}
+          error={active.error}
+          onRetry={() => void active.refetch()}
+          retrying={active.isFetching}
+        />
+      )}
+
+      {!isLoading && !isError && repos.length === 0 && (
         <EmptyState
           icon={<Search className="h-6 w-6" />}
           title={debouncedQ ? 'No repositories found' : 'No repositories synced yet'}
@@ -227,17 +218,46 @@ export default function HomePage() {
         />
       )}
 
-      {!isLoading && repos.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {repos.map((repo) => (
-            <RepoCard key={`${repo.owner}/${repo.name}`} repo={repo} />
-          ))}
-        </motion.div>
+      {!isLoading && !isError && repos.length > 0 && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 transition-opacity ${
+              active.isPlaceholderData ? 'opacity-60' : ''
+            }`}
+          >
+            {repos.map((repo) => (
+              <RepoCard key={`${repo.owner}/${repo.name}`} repo={repo} />
+            ))}
+          </motion.div>
+
+          {debouncedQ && (searchPage > 1 || hasNextSearchPage) && (
+            <div className="flex items-center justify-between mt-6">
+              <span className="text-xs font-bold text-gray-500">Page {searchPage}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={searchPage <= 1}
+                  onClick={() => goToSearchPage(searchPage - 1)}
+                  className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  disabled={!hasNextSearchPage}
+                  onClick={() => goToSearchPage(searchPage + 1)}
+                  className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
+      </section>
     </main>
   );
 }

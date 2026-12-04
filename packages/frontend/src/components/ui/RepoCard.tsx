@@ -4,24 +4,28 @@ import { motion } from 'framer-motion';
 import { cn } from '../../utils/cn';
 import { LANGUAGE_COLORS } from './LanguageBar';
 import { formatNumber } from '../../utils/format';
+import type { RepoSummary } from '../../types';
 
-interface RepoCardData {
-  owner: string;
-  name: string;
-  full_name: string;
-  description: string | null;
-  language: string | null;
-  stars: number;
-  forks: number;
-  open_issues_count: number;
-  topics: string[];
-  updated_at: string;
-}
+/**
+ * RepoSummary-compatible props. Only identity fields and stars are required: the watched-repos
+ * endpoint and legacy list rows may omit forks / updated_at, and older rows expose the issue
+ * count as `open_issues_count` instead of `open_issues`.
+ */
+export type RepoCardRepo =
+  Pick<RepoSummary, 'owner' | 'name' | 'full_name' | 'stars'> &
+  Partial<Pick<RepoSummary, 'description' | 'language' | 'forks' | 'open_issues' | 'topics' | 'updated_at' | 'inCatalog'>> & {
+    open_issues_count?: number;
+  };
 
-interface RepoCardProps { repo: RepoCardData; className?: string; }
+interface RepoCardProps { repo: RepoCardRepo; className?: string; }
+
+const pill = 'flex items-center gap-1 font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-white';
 
 export default function RepoCard({ repo, className }: RepoCardProps) {
   const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
+  const topics = repo.topics ?? [];
+  const openIssues = repo.open_issues ?? repo.open_issues_count;
+  const notInCatalog = repo.inCatalog === false;
 
   return (
     <Link to={`/repos/${repo.owner}/${repo.name}`} className="block">
@@ -42,9 +46,9 @@ export default function RepoCard({ repo, className }: RepoCardProps) {
           <p className="text-xs text-gray-600 leading-relaxed mb-3 line-clamp-2 flex-1">{repo.description}</p>
         )}
 
-        {repo.topics.length > 0 && (
+        {topics.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-3">
-            {repo.topics.slice(0, 3).map((t) => (
+            {topics.slice(0, 3).map((t) => (
               <span key={t} className="px-2 py-0.5 text-[10px] font-bold bg-gray-50 border border-[#000000] rounded-full">{t}</span>
             ))}
           </div>
@@ -52,20 +56,28 @@ export default function RepoCard({ repo, className }: RepoCardProps) {
 
         <div className="flex items-center gap-2 text-xs text-black mt-auto pt-3 border-t-2 border-black flex-wrap">
           {langColor && (
-            <span className="flex items-center gap-1.5 font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-white">
+            <span className={pill}>
               <span className="h-2.5 w-2.5 rounded-full border border-black" style={{ backgroundColor: langColor }} />
               {repo.language}
             </span>
           )}
-          <span className="flex items-center gap-1 font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-white">
-            <Star className="h-3 w-3" />{formatNumber(repo.stars)}
+          <span className={pill}>
+            <Star className="h-3 w-3" />{formatNumber(repo.stars ?? 0)}
           </span>
-          <span className="flex items-center gap-1 font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-white">
-            <GitFork className="h-3 w-3" />{formatNumber(repo.forks)}
-          </span>
-          <span className="ml-auto font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-brand text-black">
-            {repo.open_issues_count} issues
-          </span>
+          {typeof repo.forks === 'number' && (
+            <span className={pill}>
+              <GitFork className="h-3 w-3" />{formatNumber(repo.forks)}
+            </span>
+          )}
+          {notInCatalog ? (
+            <span className="ml-auto font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-white text-gray-600">
+              Not synced yet
+            </span>
+          ) : typeof openIssues === 'number' ? (
+            <span className="ml-auto font-bold px-2 py-1 border-2 border-black rounded-full neo-shadow-sm bg-brand text-black">
+              {formatNumber(openIssues)} {openIssues === 1 ? 'issue' : 'issues'}
+            </span>
+          ) : null}
         </div>
       </motion.div>
     </Link>

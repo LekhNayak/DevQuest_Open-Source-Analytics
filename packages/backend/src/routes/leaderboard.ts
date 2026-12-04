@@ -1,14 +1,18 @@
 import { Router, Request, Response } from 'express';
-import { body, validationResult } from 'express-validator';
-import { authenticateJWT } from '../auth/middleware';
-import { log } from '../lib/logger';
+import { query } from 'express-validator';
+import { authenticateJWT, optionalAuth } from '../auth/middleware';
+import { ok, fail } from '../lib/http';
+import { handle, parsePaging, queryString, validate } from '../lib/routeUtils';
+import { COLLEGE_SLUG, isValidSlug } from '../services/groupService';
 import {
-  getOverallLeaderboard,
+  PERIODS,
   getBranchLeaderboard,
-  getYearLeaderboard,
   getBranchYearLeaderboard,
+  getLeaderboard,
+  getOverallLeaderboard,
   getUserRanks,
-  resolveIssue,
+  getYearLeaderboard,
+  type Period,
 } from '../services/leaderboardService';
 
 const router = Router();
@@ -19,135 +23,91 @@ const YEARS    = ['FE', 'SE', 'TE', 'BE'] as const;
 type Branch = typeof BRANCHES[number];
 type Year   = typeof YEARS[number];
 
-function parsePage(query: Record<string, unknown>): { page: number; limit: number } {
-  const page  = Math.max(1, parseInt(String(query.page  ?? '1'),  10) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(String(query.limit ?? '20'), 10) || 20));
-  return { page, limit };
+// ─── GET /leaderboard?group=&period=&page=&limit= ─────────────────────────────
+// Anonymous viewers get `me: null`; a valid Bearer token adds the viewer's own standing.
+
+router.get(
+  '/',
+  optionalAuth,
+  query('group').optional({ values: 'falsy' }).custom(isValidSlug).withMessage('group must be a valid group slug'),
+  query('period').optional({ values: 'falsy' }).isIn(PERIODS).withMessage(`period must be one of: ${PERIODS.join(', ')}`),
+  query('page').optional().isInt({ min: 1, max: 100_000 }).withMessage('page must be a positive integer'),
+  query('limit').optional().isInt({ min: 1 }).withMessage('limit must be a positive integer'),
+  handle('LEADERBOARD', async (req: Request, res: Response) => {
+    if (!validate(req, res)) return;
+
+    const groupSlug = (queryString(req.query, 'group') ?? COLLEGE_SLUG).toLowerCase();
+    const period    = (queryString(req.query, 'period') ?? 'all') as Period;
+    const { page, limit } = parsePaging(req.query, { limit: 25, maxLimit: 100 });
+
+    const data = await getLeaderboard({
+      groupSlug,
+      period,
+      page,
+      limit,
+      viewerId: req.user?.userId ?? null,
+    });
+    ok(res, data);
+  }),
+);
+
+// ─── Deprecated wrappers (old response shapes; kept for one release) ──────────
+
+function legacyPaging(req: Request): { page: number; limit: number } {
+  return parsePaging(req.query, { limit: 20, maxLimit: 100 });
 }
 
 // GET /leaderboard/overall
-router.get('/overall', async (req: Request, res: Response) => {
-  try {
-    const { page, limit } = parsePage(req.query as Record<string, unknown>);
-    const data = await getOverallLeaderboard(page, limit);
-    res.json({ success: true, data, error: null });
-  } catch (err) {
-    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-  }
-});
+router.get('/overall', handle('LEADERBOARD', async (req, res) => {
+  const { page, limit } = legacyPaging(req);
+  ok(res, await getOverallLeaderboard(page, limit));
+}));
 
 // GET /leaderboard/branch/:branch
-router.get('/branch/:branch', async (req: Request, res: Response) => {
+router.get('/branch/:branch', handle('LEADERBOARD', async (req, res) => {
   const branch = (req.params as { branch: string }).branch.toUpperCase() as Branch;
   if (!BRANCHES.includes(branch)) {
-    res.status(400).json({ success: false, data: null, error: `branch must be one of: ${BRANCHES.join(', ')}` });
+    fail(res, 400, `branch must be one of: ${BRANCHES.join(', ')}`);
     return;
   }
-  try {
-    const { page, limit } = parsePage(req.query as Record<string, unknown>);
-    const data = await getBranchLeaderboard(branch, page, limit);
-    res.json({ success: true, data, error: null });
-  } catch (err) {
-    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-  }
-});
+  const { page, limit } = legacyPaging(req);
+  ok(res, await getBranchLeaderboard(branch, page, limit));
+}));
 
 // GET /leaderboard/year/:year
-router.get('/year/:year', async (req: Request, res: Response) => {
+router.get('/year/:year', handle('LEADERBOARD', async (req, res) => {
   const year = (req.params as { year: string }).year.toUpperCase() as Year;
   if (!YEARS.includes(year)) {
-    res.status(400).json({ success: false, data: null, error: `year must be one of: ${YEARS.join(', ')}` });
+    fail(res, 400, `year must be one of: ${YEARS.join(', ')}`);
     return;
   }
-  try {
-    const { page, limit } = parsePage(req.query as Record<string, unknown>);
-    const data = await getYearLeaderboard(year, page, limit);
-    res.json({ success: true, data, error: null });
-  } catch (err) {
-    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-  }
-});
+  const { page, limit } = legacyPaging(req);
+  ok(res, await getYearLeaderboard(year, page, limit));
+}));
 
 // GET /leaderboard/branch/:branch/year/:year
-router.get('/branch/:branch/year/:year', async (req: Request, res: Response) => {
+router.get('/branch/:branch/year/:year', handle('LEADERBOARD', async (req, res) => {
   const { branch: rawBranch, year: rawYear } = req.params as { branch: string; year: string };
   const branch = rawBranch.toUpperCase() as Branch;
   const year   = rawYear.toUpperCase()   as Year;
 
   if (!BRANCHES.includes(branch)) {
-    res.status(400).json({ success: false, data: null, error: `branch must be one of: ${BRANCHES.join(', ')}` });
+    fail(res, 400, `branch must be one of: ${BRANCHES.join(', ')}`);
     return;
   }
   if (!YEARS.includes(year)) {
-    res.status(400).json({ success: false, data: null, error: `year must be one of: ${YEARS.join(', ')}` });
+    fail(res, 400, `year must be one of: ${YEARS.join(', ')}`);
     return;
   }
-  try {
-    const { page, limit } = parsePage(req.query as Record<string, unknown>);
-    const data = await getBranchYearLeaderboard(branch, year, page, limit);
-    res.json({ success: true, data, error: null });
-  } catch (err) {
-    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-  }
-});
+  const { page, limit } = legacyPaging(req);
+  ok(res, await getBranchYearLeaderboard(branch, year, page, limit));
+}));
 
 // GET /leaderboard/my-rank  (protected)
-router.get('/my-rank', authenticateJWT, async (req: Request, res: Response) => {
-  try {
-    const data = await getUserRanks(req.user!.userId);
-    res.json({ success: true, data, error: null });
-  } catch (err) {
-    log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-    res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-  }
-});
+router.get('/my-rank', authenticateJWT, handle('LEADERBOARD', async (req, res) => {
+  ok(res, await getUserRanks(req.user!.userId));
+}));
 
-// POST /leaderboard/resolve  (protected)
-router.post(
-  '/resolve',
-  authenticateJWT,
-  body('issueId').isUUID().withMessage('issueId must be a valid UUID'),
-  body('prUrl').isURL().withMessage('prUrl must be a valid URL'),
-  async (req: Request, res: Response) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      res.status(400).json({ success: false, data: null, error: errors.array()[0]?.msg });
-      return;
-    }
-
-    const { issueId, prUrl } = req.body as { issueId: string; prUrl?: string };
-
-    try {
-      const result = await resolveIssue(req.user!.userId, issueId, prUrl);
-      const ranks  = await getUserRanks(req.user!.userId);
-      res.json({
-        success: true,
-        data: {
-          points_earned:    result.points_earned,
-          already_resolved: result.already_resolved,
-          ranks,
-        },
-        error: null,
-      });
-    } catch (err) {
-      if (err instanceof Error) {
-        if (err.message === 'Issue not found') {
-          res.status(404).json({ success: false, data: null, error: 'Issue not found' });
-          return;
-        }
-        if (err.message.includes('Verification failed') || err.message === 'Invalid Pull Request URL' || err.message === 'PR URL is required' || err.message === 'Failed to fetch Pull Request from GitHub API') {
-          res.status(400).json({ success: false, data: null, error: err.message });
-          return;
-        }
-      }
-      log.error('LEADERBOARD', err instanceof Error ? err.message : String(err));
-      res.status(500).json({ success: false, data: null, error: 'Internal server error' });
-    }
-  },
-);
+// POST /leaderboard/resolve was removed: points now come from synced GitHub contributions.
 
 export default router;

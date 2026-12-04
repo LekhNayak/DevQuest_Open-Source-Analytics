@@ -4,12 +4,18 @@ import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { signJwt, buildPayload } from '../auth/jwt';
 import { log } from '../lib/logger';
+import { getMeUser } from '../services/userService';
+import { syncCollegeMembership } from '../services/groupService';
 
 const router = Router();
+
+const PG_UNIQUE_VIOLATION = '23505';
 
 const VALID_BRANCHES = ['CE', 'CSE', 'EXTC'] as const;
 const VALID_YEARS    = ['FE', 'SE', 'TE', 'BE'] as const;
 
+// Note: no githubUsername. GitHub identity is now proven through OAuth (routes/auth.ts), never typed in.
+// A legacy client may still send the field; it is ignored.
 const onboardingValidators: ValidationChain[] = [
   body('fullName').trim().notEmpty().withMessage('fullName is required'),
   body('uid').trim().notEmpty().withMessage('uid is required'),
@@ -19,7 +25,6 @@ const onboardingValidators: ValidationChain[] = [
   body('year')
     .isIn(VALID_YEARS)
     .withMessage(`year must be one of: ${VALID_YEARS.join(', ')}`),
-  body('githubUsername').trim().notEmpty().withMessage('githubUsername is required'),
 ];
 
 // POST /onboarding/complete
@@ -30,69 +35,61 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
     return;
   }
 
-  const { fullName, uid, branch, year, githubUsername } = req.body as {
+  const { fullName, uid, branch, year } = req.body as {
     fullName: string;
     uid: string;
     branch: string;
     year: string;
-    githubUsername: string;
   };
+  const userId = req.user!.userId;
 
   try {
-    // Validate GitHub username and fetch profile data
-    let githubAvatarUrl: string | null = null;
-    let githubId: string | null = null;
-    try {
-      const ghRes = await fetch(`https://api.github.com/users/${encodeURIComponent(githubUsername)}`, {
-        headers: { Accept: 'application/vnd.github.v3+json' },
-      });
-      if (ghRes.status === 404) {
-        res.status(400).json({ success: false, data: null, error: 'GitHub username not found — please check your username' });
-        return;
-      }
-      if (ghRes.ok) {
-        const ghData = await ghRes.json() as { id: number; avatar_url: string };
-        githubId = String(ghData.id);
-        githubAvatarUrl = ghData.avatar_url;
-      }
-    } catch {
-      // GitHub API unreachable — proceed without avatar, don't block onboarding
-    }
-
     const { rows: existing } = await pool.query(
-      'SELECT id, uid, github_username FROM users WHERE (uid = $1 OR github_username = $2) AND id != $3',
-      [uid, githubUsername, req.user!.userId],
+      'SELECT id FROM users WHERE uid = $1 AND id != $2',
+      [uid, userId],
     );
-
     if (existing.length > 0) {
-      const conflict = existing[0];
-      const msg = conflict.uid === uid
-        ? 'This college UID is already registered'
-        : 'This GitHub username is already linked to another account';
-      res.status(409).json({ success: false, data: null, error: msg });
+      res.status(409).json({ success: false, data: null, error: 'This college UID is already registered' });
       return;
     }
 
-    const { rows } = await pool.query(
+    const { rowCount } = await pool.query(
       `UPDATE users
-       SET full_name           = $1,
-           uid                 = $2,
-           branch              = $3,
-           year                = $4,
-           github_username     = $5,
-           github_id           = COALESCE($6, github_id),
-           github_avatar_url   = COALESCE($7, github_avatar_url),
-           profile_complete    = TRUE,
-           updated_at          = NOW()
-       WHERE id = $8
-       RETURNING *`,
-      [fullName, uid, branch, year, githubUsername, githubId, githubAvatarUrl, req.user!.userId],
+       SET full_name        = $1,
+           uid              = $2,
+           branch           = $3,
+           year             = $4,
+           profile_complete = TRUE,
+           updated_at       = NOW()
+       WHERE id = $5`,
+      [fullName, uid, branch, year, userId],
     );
+    if (!rowCount) {
+      res.status(404).json({ success: false, data: null, error: 'User not found' });
+      return;
+    }
 
-    const token = signJwt(buildPayload(rows[0]));
+    // College / branch / year group membership. Best effort: the profile is already saved, so a failure
+    // here is logged rather than surfaced; re-submitting onboarding (or a reconcile) repairs it.
+    try {
+      await syncCollegeMembership(userId);
+    } catch (err) {
+      log.error('ONBOARDING', `syncCollegeMembership(${userId}) failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
-    res.json({ success: true, data: { token, user: rows[0] }, error: null });
+    const user = await getMeUser(userId);
+    if (!user) {
+      res.status(404).json({ success: false, data: null, error: 'User not found' });
+      return;
+    }
+
+    const token = signJwt(buildPayload(user));
+    res.json({ success: true, data: { token, user }, error: null });
   } catch (err) {
+    if ((err as { code?: string }).code === PG_UNIQUE_VIOLATION) {
+      res.status(409).json({ success: false, data: null, error: 'This college UID is already registered' });
+      return;
+    }
     log.error('ONBOARDING', err instanceof Error ? err.message : String(err));
     res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }
@@ -101,14 +98,9 @@ router.post('/complete', authenticateJWT, ...onboardingValidators, async (req: R
 // GET /onboarding/status
 router.get('/status', authenticateJWT, async (req: Request, res: Response) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT id, github_username, github_avatar_url,
-              full_name, uid, branch, year, profile_complete
-       FROM users WHERE id = $1`,
-      [req.user!.userId],
-    );
+    const user = await getMeUser(req.user!.userId);
 
-    if (!rows[0]) {
+    if (!user) {
       res.status(404).json({ success: false, data: null, error: 'User not found' });
       return;
     }
@@ -116,8 +108,8 @@ router.get('/status', authenticateJWT, async (req: Request, res: Response) => {
     res.json({
       success: true,
       data: {
-        profileComplete: rows[0].profile_complete,
-        user: rows[0],
+        profileComplete: user.profile_complete,
+        user,
       },
       error: null,
     });

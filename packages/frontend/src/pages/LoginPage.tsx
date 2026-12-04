@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import axios from 'axios';
 import { motion } from 'framer-motion';
 import { useAuthStore } from '../stores/authStore';
-import { login, register } from '../api/auth';
+import { githubLoginUrl, login, register } from '../api/auth';
+import { getApiErrorMessage } from '../api/client';
+import { githubErrorMessage } from '../utils/githubErrors';
+import { GithubMark } from '../components/GithubConnectCard';
 import Button from '../components/ui/Button';
 
 type Mode = 'signin' | 'signup';
@@ -12,8 +14,9 @@ type Mode = 'signin' | 'signup';
 export default function LoginPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const user = useAuthStore((s) => s.user);
-  const { setToken, setUser } = useAuthStore();
+  const setSession = useAuthStore((s) => s.setSession);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
@@ -22,21 +25,31 @@ export default function LoginPage() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => { document.title = 'Sign in — DevQuest'; }, []);
-  useEffect(() => { if (isAuthenticated) navigate(user?.profile_complete ? '/dashboard' : '/onboarding', { replace: true }); }, [isAuthenticated, navigate, user]);
+  // Already signed in: go where the profile state says. (No user yet = /auth/me still loading, so wait.)
+  useEffect(() => {
+    if (isAuthenticated && user) navigate(user.profile_complete ? '/dashboard' : '/onboarding', { replace: true });
+  }, [isAuthenticated, navigate, user]);
+
+  // The backend redirects here with ?github=error&reason=<code> when the GitHub login flow fails.
+  // Show it once, then strip it from the URL so a refresh doesn't resurrect the banner.
+  useEffect(() => {
+    if (searchParams.get('github') !== 'error') return;
+    setApiError(githubErrorMessage(searchParams.get('reason')));
+    const next = new URLSearchParams(searchParams);
+    next.delete('github');
+    next.delete('reason');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const mutation = useMutation({
     mutationFn: () =>
       mode === 'signin' ? login(email, password) : register(email, password),
     onSuccess: ({ token, user, profileComplete }) => {
-      setToken(token);
-      setUser(user);
+      setSession(token, user);
       navigate(profileComplete ? '/dashboard' : '/onboarding', { replace: true });
     },
     onError: (err: unknown) => {
-      const msg = axios.isAxiosError(err)
-        ? (err.response?.data?.error as string | undefined) ?? err.message
-        : 'Something went wrong';
-      setApiError(msg ?? null);
+      setApiError(getApiErrorMessage(err));
     },
   });
 
@@ -116,6 +129,29 @@ export default function LoginPage() {
             ))}
           </div>
 
+          {apiError && (
+            <p role="alert" className="mb-4 text-xs font-bold text-black bg-red-50 border-2 border-black rounded-[12px] px-3 py-2">
+              {apiError}
+            </p>
+          )}
+
+          <Button
+            variant="white"
+            type="button"
+            size="lg"
+            className="w-full"
+            onClick={() => { window.location.href = githubLoginUrl(); }}
+          >
+            <GithubMark className="h-5 w-5" />
+            Continue with GitHub
+          </Button>
+
+          <div className="flex items-center gap-3 my-5" aria-hidden="true">
+            <div className="flex-1 border-t-2 border-black" />
+            <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">or use email</span>
+            <div className="flex-1 border-t-2 border-black" />
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-black text-black mb-1.5">Email</label>
@@ -153,12 +189,6 @@ export default function LoginPage() {
                   className={inputClass}
                 />
               </div>
-            )}
-
-            {apiError && (
-              <p className="text-xs font-bold text-black bg-gray-50 border-2 border-black rounded-[12px] px-3 py-2">
-                {apiError}
-              </p>
             )}
 
             <Button

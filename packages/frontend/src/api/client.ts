@@ -12,17 +12,28 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+/** Pages where a 401 must never trigger a redirect (they handle auth themselves). */
+const NO_REDIRECT_PATHS = ['/login', '/auth/callback'];
+
+function isAuthMeRequest(url: string | undefined): boolean {
+  if (!url) return false;
+  const path = url.split('?')[0] ?? '';
+  return path.replace(/\/+$/, '').endsWith('/auth/me');
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status;
-      const hasIncomingToken = new URLSearchParams(window.location.search).get('token');
 
       if (status === 401) {
-        if (!hasIncomingToken) {
+        // /auth/me during init is handled by useAuthInit (it logs out on 401 itself).
+        if (!isAuthMeRequest(error.config?.url)) {
           useAuthStore.getState().logout();
-          window.location.href = '/login';
+          const path = window.location.pathname;
+          const onAuthPage = NO_REDIRECT_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+          if (!onAuthPage) window.location.href = '/login';
         }
       } else if (status === 429) {
         toast.error('Rate limit exceeded. Please slow down and try again.');
@@ -35,3 +46,35 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+// ─── Error helpers ───────────────────────────────────────────────────────────
+
+interface ApiErrorBody {
+  success?: false;
+  error?: string;
+  code?: string;
+}
+
+/** HTTP status of an axios error, or undefined for non-axios / network errors. */
+export function getApiErrorStatus(err: unknown): number | undefined {
+  return axios.isAxiosError(err) ? err.response?.status : undefined;
+}
+
+/** Backend error `code` (e.g. 'github_not_connected') when present. */
+export function getApiErrorCode(err: unknown): string | undefined {
+  if (!axios.isAxiosError(err)) return undefined;
+  const body = err.response?.data as ApiErrorBody | undefined;
+  return typeof body?.code === 'string' ? body.code : undefined;
+}
+
+/** Human-readable message from an API error envelope, falling back sensibly. */
+export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (axios.isAxiosError(err)) {
+    const body = err.response?.data as ApiErrorBody | undefined;
+    if (typeof body?.error === 'string' && body.error) return body.error;
+    if (!err.response) return 'Network error — check your connection.';
+    return err.message || fallback;
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}

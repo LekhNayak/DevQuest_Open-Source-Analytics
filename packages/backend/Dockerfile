@@ -31,5 +31,8 @@ RUN npm install --omit=dev && npm cache clean --force
 # Copy compiled output from builder
 COPY --from=builder /app/packages/backend/dist ./dist
 
+# tsc does not copy the SQL migrations; migrate.js reads them from its own directory
+COPY --from=builder /app/packages/backend/src/db/migrations ./dist/db/migrations
+
 EXPOSE 3000
 CMD ["node", "dist/index.js"]

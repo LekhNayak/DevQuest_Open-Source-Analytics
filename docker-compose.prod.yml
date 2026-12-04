@@ -7,8 +7,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    # No host port mapping: Redis is reachable only on the compose network
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -27,6 +27,24 @@ services:
       NODE_ENV: production
       PORT: 3000
       REDIS_URL: redis://redis:6379
+      RUN_INLINE_WORKER: "false"
+      API_URL: http://${DEPLOY_HOST:-devquestdevops.lekh.online}
+      CLIENT_URL: http://${DEPLOY_HOST:-devquestdevops.lekh.online}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # Same image as backend; runs BullMQ workers (user sync, repo sync, maintenance)
+  worker:
+    image: ${BACKEND_IMAGE}:latest
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      REDIS_URL: redis://redis:6379
+      RUN_INLINE_WORKER: "false"
       API_URL: http://${DEPLOY_HOST:-devquestdevops.lekh.online}
       CLIENT_URL: http://${DEPLOY_HOST:-devquestdevops.lekh.online}
     depends_on:
