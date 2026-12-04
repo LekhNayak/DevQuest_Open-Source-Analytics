@@ -13,7 +13,8 @@
     "clean": "rm -rf dist",
     "migrate": "ts-node src/db/migrate.ts",
     "migrate:prod": "node dist/db/migrate.js",
-    "seed": "ts-node src/db/seed.ts"
+    "seed": "ts-node src/db/seed.ts",
+    "rescore:issues": "ts-node src/db/rescoreIssues.ts"
   },
   "dependencies": {
     "axios": "^1.7.7",
