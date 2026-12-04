@@ -1,14 +1,18 @@
 import { useRef, useState, useEffect, FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, Trophy, LayoutDashboard, LogOut, User, Menu, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuthStore } from '../../stores/authStore';
+import { useGithubConnect } from '../../hooks/useGithubConnect';
 import { Avatar } from '../ui';
+import { GithubMark } from '../GithubConnectCard';
 
 export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuthStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
+  const { connect: connectGithub, connecting: connectingGithub } = useGithubConnect();
   const [query, setQuery] = useState(searchParams.get('q') ?? '');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -32,6 +36,13 @@ export default function Navbar() {
     if (query.trim()) navigate(`/?q=${encodeURIComponent(query.trim())}`);
     else navigate('/');
   }
+
+  // Profile pages are keyed by GitHub username; users who haven't connected (or never had one) have none.
+  const githubUsername = user?.github_username ?? null;
+  const displayName = user?.full_name ?? githubUsername ?? user?.email ?? 'Account';
+  // The login/onboarding pages already push GitHub connection prominently.
+  const showConnectPill =
+    isAuthenticated && !!user && !user.github.connected && pathname !== '/onboarding' && pathname !== '/login';
 
   function handleLogout() {
     logout();
@@ -78,13 +89,23 @@ export default function Navbar() {
                 <LayoutDashboard className="h-4 w-4" /> Dashboard
               </Link>
             )}
+            {showConnectPill && (
+              <button
+                type="button"
+                onClick={connectGithub}
+                disabled={connectingGithub}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-full border-2 border-black bg-brand text-xs font-black text-black neo-shadow-sm hover:bg-brand-dark transition-colors disabled:opacity-50"
+              >
+                <GithubMark className="h-3.5 w-3.5" /> Connect GitHub
+              </button>
+            )}
             {isAuthenticated && user ? (
               <div ref={dropdownRef} className="relative">
                 <button
                   onClick={() => setDropdownOpen((o) => !o)}
                   className="flex items-center gap-1.5 pl-2 pr-2 py-1 rounded-[12px] border-2 border-black hover:bg-surface transition-colors"
                 >
-                  <Avatar src={user.github_avatar_url} username={user.github_username ?? user.email ?? 'User'} size="sm" />
+                  <Avatar src={user.github_avatar_url} username={githubUsername ?? user.email ?? 'User'} size="sm" />
                 </button>
                 <AnimatePresence>
                   {dropdownOpen && (
@@ -96,12 +117,14 @@ export default function Navbar() {
                       className="absolute right-0 top-full mt-2 w-52 bg-white border-2 border-black rounded-[12px] neo-shadow overflow-hidden z-50"
                     >
                       <div className="px-3 py-2 border-b-2 border-black bg-surface">
-                        <p className="text-xs font-black text-black font-display">{user.full_name ?? user.github_username}</p>
-                        <p className="text-xs text-gray-500">@{user.github_username}</p>
+                        <p className="text-xs font-black text-black font-display truncate">{displayName}</p>
+                        <p className="text-xs text-gray-500 truncate">{githubUsername ? `@${githubUsername}` : user.email}</p>
                       </div>
-                      <Link to={`/profile/${user.github_username}`} onClick={() => setDropdownOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-surface transition-colors">
-                        <User className="h-4 w-4" /> Profile
-                      </Link>
+                      {githubUsername && (
+                        <Link to={`/profile/${githubUsername}`} onClick={() => setDropdownOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-surface transition-colors">
+                          <User className="h-4 w-4" /> Profile
+                        </Link>
+                      )}
                       <Link to="/dashboard" onClick={() => setDropdownOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-surface transition-colors">
                         <LayoutDashboard className="h-4 w-4" /> Dashboard
                       </Link>
@@ -143,10 +166,10 @@ export default function Navbar() {
           >
             {isAuthenticated && user && (
               <div className="flex items-center gap-3 px-3 py-2 mb-2 border-b-2 border-black pb-3">
-                <Avatar src={user.github_avatar_url} username={user.github_username ?? user.email ?? 'User'} size="sm" />
+                <Avatar src={user.github_avatar_url} username={githubUsername ?? user.email ?? 'User'} size="sm" />
                 <div>
-                  <p className="text-sm font-black text-black font-display">{user.full_name ?? user.github_username}</p>
-                  <p className="text-xs text-gray-500">@{user.github_username}</p>
+                  <p className="text-sm font-black text-black font-display">{displayName}</p>
+                  <p className="text-xs text-gray-500">{githubUsername ? `@${githubUsername}` : user.email}</p>
                 </div>
               </div>
             )}
@@ -158,10 +181,20 @@ export default function Navbar() {
                 <LayoutDashboard className="h-4 w-4" /> Dashboard
               </Link>
             )}
-            {isAuthenticated && user && (
-              <Link to={`/profile/${user.github_username}`} onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2 px-3 py-2.5 rounded-[12px] text-sm font-bold hover:bg-surface transition-colors">
+            {githubUsername && (
+              <Link to={`/profile/${githubUsername}`} onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2 px-3 py-2.5 rounded-[12px] text-sm font-bold hover:bg-surface transition-colors">
                 <User className="h-4 w-4" /> Profile
               </Link>
+            )}
+            {showConnectPill && (
+              <button
+                type="button"
+                onClick={connectGithub}
+                disabled={connectingGithub}
+                className="flex items-center gap-2 w-full px-3 py-2.5 rounded-[12px] text-sm font-black bg-brand border-2 border-black hover:bg-brand-dark transition-colors disabled:opacity-50"
+              >
+                <GithubMark className="h-4 w-4" /> Connect GitHub
+              </button>
             )}
             {isAuthenticated ? (
               <button onClick={handleLogout} className="flex items-center gap-2 w-full px-3 py-2.5 rounded-[12px] text-sm font-bold text-black hover:bg-gray-100 transition-colors">

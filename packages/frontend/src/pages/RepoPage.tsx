@@ -1,27 +1,71 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Star, GitFork, ExternalLink, Shield, ChevronRight, Users, Github, ChevronLeft, ChevronRight as ChevronRightIcon } from 'lucide-react';
-import { getRepo, getRepoIssues, getContributors } from '../api/repos';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
-  IssueRow, Button, EmptyState, LanguageBar, Avatar,
+  Star, GitFork, ExternalLink, Shield, ChevronRight, Users, Github, Eye, EyeOff, Loader2, AlertTriangle,
+  ChevronLeft, ChevronRight as ChevronRightIcon, Trophy,
+} from 'lucide-react';
+import {
+  getRepoDetail, getRepoIssuesV2, getRepoStats, getContributors, watchRepo, unwatchRepo, refreshRepo,
+} from '../api/repos';
+import { getApiErrorMessage, getApiErrorStatus } from '../api/client';
+import { useAuthStore } from '../stores/authStore';
+import { toast } from '../lib/toast';
+import {
+  IssueRow, Button, EmptyState, ErrorState, LanguageBar, Avatar,
   SkeletonRepoBanner, SkeletonIssueRow,
 } from '../components/ui';
 import { LANGUAGE_COLORS } from '../components/ui/LanguageBar';
+import RepoCommunity from '../components/stats/RepoCommunity';
+import type { RepoDetail } from '../types';
 
-type Tab = 'github' | 'contributors';
+type Tab = 'github' | 'contributors' | 'community';
+
+const ISSUES_PER_PAGE = 15;
+// Detail polling while the repo is still syncing: back off 3s, 4.8s, 7.7s ... capped, then give up.
+const POLL_BASE_MS = 3000;
+const POLL_FACTOR = 1.6;
+const POLL_MAX_MS = 30_000;
+const MAX_POLL_TRIES = 10;
+
+const chip = 'flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm';
 
 export default function RepoPage() {
   const { owner, name } = useParams<{ owner: string; name: string }>();
+  if (!owner || !name) return null;
+  // Keyed so tab, page, poll and optimistic-update state all reset when the route params change.
+  return <RepoPageContent key={`${owner}/${name}`} owner={owner} name={name} />;
+}
+
+function RepoPageContent({ owner, name }: { owner: string; name: string }) {
+  const qc = useQueryClient();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [tab, setTab] = useState<Tab>('github');
   const [githubPage, setGithubPage] = useState(1);
+  const pollBaseRef = useRef(0);
 
-  const repoKey = ['repo', owner, name];
+  const repoKey = ['repo', owner, name] as const;
 
-  const { data: repo, isLoading: repoLoading, error: repoError } = useQuery({
+  const {
+    data: repo,
+    isLoading: repoLoading,
+    isError: repoIsError,
+    error: repoError,
+    refetch: refetchRepo,
+    isFetching: repoFetching,
+  } = useQuery({
     queryKey: repoKey,
-    queryFn: () => getRepo(owner!, name!),
-    enabled: !!owner && !!name,
+    queryFn: () => getRepoDetail(owner, name),
+    retry: (failureCount, err) => getApiErrorStatus(err) !== 404 && failureCount < 1,
+    // While the repo is still syncing, poll with a growing delay and stop after a few tries.
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const syncState = query.state.data?.sync_state;
+      if (!syncState || syncState === 'ready') return false;
+      const tries = query.state.dataUpdateCount - pollBaseRef.current;
+      if (tries >= MAX_POLL_TRIES) return false;
+      return Math.min(POLL_BASE_MS * POLL_FACTOR ** Math.max(0, tries - 1), POLL_MAX_MS);
+    },
   });
 
   useEffect(() => {
@@ -30,21 +74,91 @@ export default function RepoPage() {
       : 'Repository — DevQuest';
   }, [repo]);
 
-  const { data: githubIssuesData, isLoading: githubIssuesLoading } = useQuery({
-    queryKey: ['issues', owner, name, 'github', githubPage],
-    queryFn: () => getRepoIssues(owner!, name!, { source: 'github', page: githubPage, limit: 15 }),
-    enabled: !!owner && !!name && tab === 'github',
+  // Once the background sync finishes, pull in the freshly synced issues.
+  const syncState = repo?.sync_state;
+  const prevSyncState = useRef(syncState);
+  useEffect(() => {
+    if (prevSyncState.current && prevSyncState.current !== 'ready' && syncState === 'ready') {
+      void qc.invalidateQueries({ queryKey: ['repo', owner, name, 'issues'] });
+    }
+    prevSyncState.current = syncState;
+  }, [syncState, qc, owner, name]);
+
+  const {
+    data: githubIssuesData,
+    isLoading: githubIssuesLoading,
+    isError: githubIssuesError,
+    error: githubIssuesErr,
+    refetch: refetchIssues,
+    isFetching: githubIssuesFetching,
+    isPlaceholderData: githubIssuesStale,
+  } = useQuery({
+    queryKey: [...repoKey, 'issues', 'open', githubPage],
+    queryFn: () => getRepoIssuesV2(owner, name, { state: 'open', page: githubPage, limit: ISSUES_PER_PAGE }),
+    enabled: tab === 'github',
+    placeholderData: keepPreviousData,
   });
 
-  const { data: contributors, isLoading: contributorsLoading } = useQuery({
+  // Community stats (members' PRs and points in this repo, issue counts); cached 60s server-side.
+  const {
+    data: communityStats,
+    isLoading: communityLoading,
+    isError: communityIsError,
+    error: communityError,
+    refetch: refetchCommunity,
+    isFetching: communityFetching,
+  } = useQuery({
+    queryKey: [...repoKey, 'stats'],
+    queryFn: () => getRepoStats(owner, name),
+    enabled: !!repo,
+  });
+
+  // Contributors are embedded in the detail response; only fall back to the dedicated call
+  // when the field is missing entirely.
+  const embeddedContributors = Array.isArray(repo?.contributors) ? repo.contributors : undefined;
+  const { data: fetchedContributors, isLoading: fetchedContributorsLoading } = useQuery({
     queryKey: ['contributors', owner, name],
-    queryFn: () => getContributors(owner!, name!),
-    enabled: !!owner && !!name && tab === 'contributors',
-    // Poll every 4s while empty — stops as soon as the background sync populates data
-    refetchInterval: (query) => (!query.state.data || query.state.data.length === 0 ? 4000 : false),
+    queryFn: () => getContributors(owner, name),
+    enabled: !!repo && !embeddedContributors && tab === 'contributors',
+  });
+  const contributors = embeddedContributors ?? fetchedContributors;
+  const contributorsLoading = !embeddedContributors && fetchedContributorsLoading;
+
+  // Optimistic watch/unwatch toggle.
+  const watchMutation = useMutation({
+    mutationFn: async (next: boolean) => {
+      if (next) {
+        await watchRepo(owner, name);
+      } else {
+        if (!repo?.id) throw new Error('Repository id is not available');
+        await unwatchRepo(repo.id);
+      }
+    },
+    onMutate: async (next) => {
+      await qc.cancelQueries({ queryKey: repoKey, exact: true });
+      const previous = qc.getQueryData<RepoDetail>(repoKey);
+      qc.setQueryData<RepoDetail>(repoKey, (old) => (old ? { ...old, watched: next } : old));
+      return { previous };
+    },
+    onError: (err, _next, ctx) => {
+      if (ctx?.previous) qc.setQueryData(repoKey, ctx.previous);
+      toast.error(getApiErrorMessage(err, 'Could not update your watch list. Please try again.'));
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['repos', 'watched'] });
+      void qc.invalidateQueries({ queryKey: repoKey, exact: true });
+    },
   });
 
-
+  // Ask the worker to re-sync (offered when the last sync errored), then poll again.
+  const refreshMutation = useMutation({
+    mutationFn: () => refreshRepo(owner, name),
+    onSuccess: () => {
+      pollBaseRef.current = qc.getQueryState(repoKey)?.dataUpdateCount ?? 0;
+      void qc.invalidateQueries({ queryKey: repoKey, exact: true });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not queue a sync. Please try again.')),
+  });
 
   if (repoLoading) {
     return (
@@ -57,12 +171,24 @@ export default function RepoPage() {
     );
   }
 
-  if (repoError || !repo) {
+  if (repoIsError && getApiErrorStatus(repoError) !== 404) {
+    return (
+      <ErrorState
+        title="Could not load this repository"
+        error={repoError}
+        onRetry={() => void refetchRepo()}
+        retrying={repoFetching}
+        className="py-24"
+      />
+    );
+  }
+
+  if (!repo) {
     return (
       <EmptyState
         icon={<Shield className="h-6 w-6" />}
         title="Repository not found"
-        description="This repository may not be synced yet."
+        description="Check the owner and repository name, or try searching for it from the home page."
         className="py-24"
       />
     );
@@ -70,6 +196,13 @@ export default function RepoPage() {
 
   const githubIssues = githubIssuesData?.issues ?? [];
   const githubPagination = githubIssuesData?.pagination;
+  const githubTotalPages = githubPagination
+    ? (githubPagination.totalPages ?? Math.ceil(githubPagination.total / (githubPagination.limit || ISSUES_PER_PAGE)))
+    : 1;
+  // Single source of truth for the open-issue count: the DB-derived value (not GitHub's own counter).
+  const openIssueCount: number | undefined = repo.open_issues ?? githubPagination?.total;
+  const isSyncing = repo.sync_state === 'pending' || repo.sync_state === 'syncing';
+  const syncErrored = repo.sync_state === 'error';
   const langColor = repo.language ? (LANGUAGE_COLORS[repo.language] ?? '#000000') : null;
 
   const languages = repo.languages?.map((l) => ({
@@ -101,33 +234,73 @@ export default function RepoPage() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {isAuthenticated ? (
+              <Button
+                variant={repo.watched ? 'white' : 'primary'}
+                size="sm"
+                loading={watchMutation.isPending}
+                onClick={() => watchMutation.mutate(!repo.watched)}
+                aria-pressed={repo.watched}
+              >
+                {!watchMutation.isPending && (repo.watched ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />)}
+                {repo.watched ? 'Unwatch' : 'Watch'}
+              </Button>
+            ) : (
+              <Link to="/login">
+                <Button variant="primary" size="sm">
+                  <Eye className="h-3.5 w-3.5" />
+                  Watch
+                </Button>
+              </Link>
+            )}
             <a href={repo.github_url} target="_blank" rel="noreferrer">
               <Button variant="white" size="sm">
                 <ExternalLink className="h-3.5 w-3.5" />
                 GitHub
               </Button>
             </a>
-
           </div>
         </div>
 
         {/* Meta */}
         <div className="flex items-center gap-3 mt-4 text-sm font-bold text-black flex-wrap">
           {langColor && (
-            <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
+            <span className={`${chip} bg-white`}>
               <span className="h-3 w-3 rounded-full border border-black" style={{ backgroundColor: langColor }} />
               {repo.language}
             </span>
           )}
-          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
+          <span className={`${chip} bg-white`}>
             <Star className="h-4 w-4" /> {repo.stars.toLocaleString()}
           </span>
-          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-white">
+          <span className={`${chip} bg-white`}>
             <GitFork className="h-4 w-4" /> {repo.forks.toLocaleString()}
           </span>
-          <span className="flex items-center gap-1.5 px-3 py-1.5 border-2 border-black rounded-full neo-shadow-sm bg-brand text-black">
-            {repo.open_issues_count} open issues
-          </span>
+          {openIssueCount !== undefined && (
+            <span className={`${chip} bg-brand text-black`}>
+              {openIssueCount.toLocaleString()} open {openIssueCount === 1 ? 'issue' : 'issues'}
+            </span>
+          )}
+          {isSyncing && (
+            <span className={`${chip} bg-yellow-100`} role="status">
+              <Loader2 className="h-4 w-4 animate-spin" /> Syncing data from GitHub…
+            </span>
+          )}
+          {syncErrored && (
+            <span className={`${chip} bg-red-100 text-red-700`} role="status">
+              <AlertTriangle className="h-4 w-4" /> Sync error
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => refreshMutation.mutate()}
+                  disabled={refreshMutation.isPending}
+                  className="ml-1 underline text-black hover:text-brand-dark disabled:opacity-50"
+                >
+                  Retry
+                </button>
+              )}
+            </span>
+          )}
         </div>
 
         {/* Language bar */}
@@ -141,17 +314,18 @@ export default function RepoPage() {
 
 
       {/* Tabs */}
-      <div className="flex gap-0 border-b-2 border-black mb-0">
+      <div className="flex gap-0 border-b-2 border-black mb-0 overflow-x-auto" role="tablist">
         {([
-          { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: githubPagination?.total },
+          { key: 'github', icon: <Github className="h-4 w-4" />, label: 'GitHub Issues', count: githubPagination?.total ?? openIssueCount },
           { key: 'contributors', icon: <Users className="h-4 w-4" />, label: 'Contributors', count: contributors?.length },
+          { key: 'community', icon: <Trophy className="h-4 w-4" />, label: 'Community', count: communityStats?.community.members },
         ] as const).map(({ key, icon, label, count }) => (
           <button
             key={key}
             onClick={() => setTab(key)}
             role="tab"
             aria-selected={tab === key}
-            className={`flex items-center gap-2 px-5 py-3 text-sm border-b-4 -mb-px transition-colors ${
+            className={`flex items-center gap-2 px-3 sm:px-5 py-3 text-sm whitespace-nowrap border-b-4 -mb-px transition-colors ${
               tab === key
                 ? 'border-brand text-brand font-black bg-white'
                 : 'border-transparent text-gray-500 font-bold hover:text-black hover:bg-surface'
@@ -175,23 +349,35 @@ export default function RepoPage() {
             <div>
               {Array.from({ length: 5 }).map((_, i) => <SkeletonIssueRow key={i} />)}
             </div>
+          ) : githubIssuesError && !githubIssuesData ? (
+            <ErrorState
+              title="Could not load issues"
+              error={githubIssuesErr}
+              onRetry={() => void refetchIssues()}
+              retrying={githubIssuesFetching}
+              className="py-12"
+            />
           ) : githubIssues.length === 0 ? (
             <EmptyState
               icon={<Github className="h-5 w-5" />}
-              title="No GitHub issues found"
-              description="No open GitHub issues are synced for this repo yet."
+              title={isSyncing ? 'Syncing issues from GitHub…' : 'No open issues found'}
+              description={
+                isSyncing
+                  ? 'Issues will appear here automatically once the first sync finishes.'
+                  : 'There are no open issues synced for this repo right now.'
+              }
             />
           ) : (
             <>
-              <div>
+              <div className={githubIssuesStale ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
                 {githubIssues.map((issue) => (
-                  <IssueRow key={issue.id} issue={issue} repoOwner={owner!} repoName={name!} />
+                  <IssueRow key={issue.id} issue={issue} repoOwner={owner} repoName={name} />
                 ))}
               </div>
-              {githubPagination && githubPagination.pages > 1 && (
+              {githubPagination && githubTotalPages > 1 && (
                 <div className="flex items-center justify-between px-4 py-3 border-t-2 border-black bg-surface">
                   <span className="text-xs font-bold text-gray-500">
-                    Page {githubPagination.page} of {githubPagination.pages} — {githubPagination.total} issues
+                    Page {githubPagination.page} of {githubTotalPages} — {githubPagination.total} issues
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -203,7 +389,7 @@ export default function RepoPage() {
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                     <button
-                      disabled={githubPage >= githubPagination.pages}
+                      disabled={githubPage >= githubTotalPages}
                       onClick={() => setGithubPage((p) => p + 1)}
                       className="bg-white border-2 border-black neo-shadow-sm p-1.5 rounded-[12px] hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                       aria-label="Next page"
@@ -218,7 +404,17 @@ export default function RepoPage() {
         </div>
       )}
 
-
+      {/* Community panel */}
+      {tab === 'community' && (
+        <RepoCommunity
+          stats={communityStats}
+          isLoading={communityLoading}
+          isError={communityIsError && !communityStats}
+          error={communityError}
+          onRetry={() => void refetchCommunity()}
+          retrying={communityFetching}
+        />
+      )}
 
       {/* Contributors panel */}
       {tab === 'contributors' && (
@@ -236,7 +432,7 @@ export default function RepoPage() {
           ) : !contributors || contributors.length === 0 ? (
             <EmptyState
               icon={<Users className="h-5 w-5" />}
-              title="No contributors synced yet"
+              title={isSyncing ? 'Syncing contributors…' : 'No contributors synced yet'}
               description="Contributors will appear here once the repo finishes syncing."
             />
           ) : (

@@ -1,4 +1,4 @@
-import { githubService } from './githubService';
+import { githubService, RateLimitError } from './githubService';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -19,6 +19,24 @@ export interface ScoredIssue {
   churn_score: number;
   loc_affected: number;
 }
+
+/** Shared allowance of GitHub churn lookups. Decremented by one per lookup; exhausted at 0. */
+export interface ChurnBudget {
+  remaining: number;
+}
+
+export interface ScoreOptions {
+  /**
+   * Whether the per-file commit-history lookup (one GitHub call) may run.
+   *  - true (default): unbounded lookups
+   *  - false: never look up, use the default churn value
+   *  - ChurnBudget: shared counter, decremented per lookup; once exhausted (or after a rate limit)
+   *    the remaining issues are scored with the default churn value
+   */
+  allowChurnLookup?: boolean | ChurnBudget;
+}
+
+const DEFAULT_CHURN = 10;
 
 // ─── Label thresholds ─────────────────────────────────────────────────────────
 
@@ -55,11 +73,73 @@ function calcComplexity(issue: IssueData): number {
 
 // ─── Churn score (0–30) ───────────────────────────────────────────────────────
 
-function extractFilesFromBody(body: string | null): string[] {
+const SOURCE_EXTENSIONS = new Set([
+  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'go', 'rs', 'java', 'rb', 'c', 'cc', 'cpp', 'h', 'hpp',
+  'cs', 'php', 'kt', 'swift', 'scala', 'dart', 'lua', 'sh', 'sql', 'css', 'scss', 'html', 'vue', 'svelte',
+  'md', 'yml', 'yaml', 'json', 'toml',
+]);
+
+// Conventional top-level directories: "src/components" is a path, "client/server" is prose.
+const SOURCE_DIRS = new Set([
+  'src', 'lib', 'app', 'apps', 'packages', 'pkg', 'cmd', 'internal', 'include', 'test', 'tests', 'spec',
+  'docs', 'scripts', 'components', 'pages', 'public', 'bin', 'tools', 'examples', 'source',
+]);
+
+// "Node.js", "Vue.js", ...: product names, not files
+const JS_PRODUCT_NAME_RE =
+  /^(node|vue|next|nuxt|react|express|d3|three|chart|angular|ember|backbone|alpine|p5|socket|moment|deno|nest|svelte|solid|preact|lit|jquery|handlebars)\.js$/i;
+
+const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+/gi;
+const VERSION_RE = /^v?\d+(\.\d+)+/i;
+
+/** "github.com", "docs.python.org": a hostname, not a directory. */
+function looksLikeDomain(segment: string): boolean {
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(segment)) return false;
+  const tld = segment.slice(segment.lastIndexOf('.') + 1).toLowerCase();
+  return /^[a-z]{2,}$/.test(tld) && !SOURCE_EXTENSIONS.has(tld);
+}
+
+/**
+ * Pulls up to 3 path-like tokens out of an issue body. A token qualifies when it has a known source
+ * extension (`.ts`, `.py`, ...) or is a multi-segment path under a conventional source directory.
+ * URLs, bare domains, version strings and product names such as "Node.js" are ignored.
+ * Tokens with a known extension come first.
+ */
+export function extractFilesFromBody(body: string | null): string[] {
   if (!body) return [];
-  // Match tokens that look like relative file paths (contain a dot + short extension)
-  const matches = body.match(/[\w./\\-]+\.[a-zA-Z]{1,6}/g) ?? [];
-  return [...new Set(matches)].slice(0, 3);
+
+  const text = body.replace(URL_RE, ' ').replace(/\\/g, '/');
+  const files: string[] = [];
+  const dirs: string[] = [];
+
+  for (const match of text.matchAll(/[\w@.\-/]+/g)) {
+    const token = match[0]
+      .replace(/^(?:\.{1,2}\/)+/, '') // ./foo, ../foo
+      .replace(/^[-/]+/, '')
+      .replace(/[./]+$/, '');
+    if (token.length < 3 || token.length > 200) continue;
+    if (!/[a-z]/i.test(token) || VERSION_RE.test(token)) continue;
+
+    const segments = token.split('/');
+    if (segments.some((s) => s === '' || s === '.' || s === '..')) continue;
+
+    const hasSlash = segments.length > 1;
+    const base = segments[segments.length - 1];
+    const dot = base.lastIndexOf('.');
+    const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+    const knownExt = ext !== '' && SOURCE_EXTENSIONS.has(ext);
+
+    if (hasSlash && looksLikeDomain(segments[0])) continue;
+    if (!hasSlash && JS_PRODUCT_NAME_RE.test(base)) continue;
+
+    if (knownExt) {
+      files.push(token);
+    } else if (hasSlash && (segments.length >= 3 || SOURCE_DIRS.has(segments[0].toLowerCase()))) {
+      dirs.push(token);
+    }
+  }
+
+  return [...new Set([...files, ...dirs])].slice(0, 3);
 }
 
 function churnBucket(commits: number): number {
@@ -69,7 +149,12 @@ function churnBucket(commits: number): number {
   return 30;
 }
 
-async function calcChurn(issue: IssueData, owner: string, repo: string): Promise<number> {
+async function calcChurn(
+  issue: IssueData,
+  owner: string,
+  repo: string,
+  allow: boolean | ChurnBudget,
+): Promise<number> {
   let filePath: string | null = null;
 
   if (issue.source === 'sonarqube' && issue.sonarqube_file) {
@@ -78,13 +163,22 @@ async function calcChurn(issue: IssueData, owner: string, repo: string): Promise
     filePath = extractFilesFromBody(issue.body)[0] ?? null;
   }
 
-  if (!filePath) return 10;
+  if (!filePath) return DEFAULT_CHURN;
+
+  // Decide synchronously (before the first await) so concurrent scoring cannot overspend a budget
+  if (allow === false) return DEFAULT_CHURN;
+  if (typeof allow === 'object') {
+    if (allow.remaining <= 0) return DEFAULT_CHURN;
+    allow.remaining -= 1;
+  }
 
   try {
     const count = await githubService.getFileCommitHistory(owner, repo, filePath);
     return churnBucket(count);
-  } catch {
-    return 10;
+  } catch (err) {
+    // Churn is a nicety: never fail scoring over it. Stop spending the budget once GitHub pushes back.
+    if (err instanceof RateLimitError && typeof allow === 'object') allow.remaining = 0;
+    return DEFAULT_CHURN;
   }
 }
 
@@ -128,11 +222,10 @@ export async function scoreIssue(
   issue: IssueData,
   repoOwner: string,
   repoName: string,
+  opts: ScoreOptions = {},
 ): Promise<ScoredIssue> {
-  const [complexity, churn] = await Promise.all([
-    Promise.resolve(calcComplexity(issue)),
-    calcChurn(issue, repoOwner, repoName),
-  ]);
+  const complexity = calcComplexity(issue);
+  const churn      = await calcChurn(issue, repoOwner, repoName, opts.allowChurnLookup ?? true);
 
   const type = calcIssueType(issue);
   const loc  = calcLoc(issue);
@@ -153,11 +246,12 @@ export async function scoreBatch<T extends IssueData>(
   issues: T[],
   repoOwner: string,
   repoName: string,
+  opts: ScoreOptions = {},
 ): Promise<(T & ScoredIssue)[]> {
   const scored = await Promise.all(
     issues.map(async (issue) => ({
       ...issue,
-      ...(await scoreIssue(issue, repoOwner, repoName)),
+      ...(await scoreIssue(issue, repoOwner, repoName, opts)),
     })),
   );
 

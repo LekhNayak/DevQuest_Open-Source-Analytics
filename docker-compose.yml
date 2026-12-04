@@ -4,6 +4,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -34,6 +35,45 @@ services:
       SONARQUBE_URL: ${SONARQUBE_URL:-http://localhost:9000}
       SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:-}
       JWT_SECRET: ${JWT_SECRET}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
+      SCORING_MIN_REPO_STARS: ${SCORING_MIN_REPO_STARS:-10}
+      BACKFILL_DAYS: ${BACKFILL_DAYS:-365}
+      # Workers run in their own service (see `worker` below)
+      RUN_INLINE_WORKER: "false"
+      # Hardcoded for Docker — Nginx serves on port 80, not 5173.
+      # These intentionally ignore .env values which point to the Vite dev server.
+      API_URL: http://devquestdevops.lekh.online
+      CLIENT_URL: http://devquestdevops.lekh.online
+      COLLEGE_NAME: ${COLLEGE_NAME:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ── Worker (BullMQ jobs: user sync, repo sync, maintenance) ────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: packages/backend/Dockerfile
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL}
+      # Overrides whatever is in .env — Redis runs as a sibling container
+      REDIS_URL: redis://redis:6379
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET}
+      GITHUB_API_TOKEN: ${GITHUB_API_TOKEN}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      SONARQUBE_URL: ${SONARQUBE_URL:-http://localhost:9000}
+      SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:-}
+      JWT_SECRET: ${JWT_SECRET}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
+      SCORING_MIN_REPO_STARS: ${SCORING_MIN_REPO_STARS:-10}
+      BACKFILL_DAYS: ${BACKFILL_DAYS:-365}
+      RUN_INLINE_WORKER: "false"
       # Hardcoded for Docker — Nginx serves on port 80, not 5173.
       # These intentionally ignore .env values which point to the Vite dev server.
       API_URL: http://devquestdevops.lekh.online

@@ -1,40 +1,144 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ChevronRight, Lightbulb, CheckCircle, AlertCircle, GitPullRequest, GitMerge, ShieldAlert, FileWarning } from 'lucide-react';
-import axios from 'axios';
-import { getRepoIssues } from '../api/repos';
+import { ChevronRight, Lightbulb, CheckCircle, AlertCircle, GitPullRequest, RefreshCw, Trophy } from 'lucide-react';
+import { getIssue } from '../api/issues';
 import { getHint } from '../api/hints';
-import { resolveIssue } from '../api/leaderboard';
+import { triggerMySync } from '../api/users';
+import type { TriggerSyncResponse } from '../api/users';
+import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from '../api/client';
 import { useAuthStore } from '../stores/authStore';
-import { Button, DifficultyBadge, Spinner, Modal } from '../components/ui';
+import { Button, DifficultyBadge, EmptyState, ErrorState, Spinner } from '../components/ui';
 import { formatDate } from '../utils/format';
 import type { Hint } from '../types';
+
+function minutesUntil(iso: string): number {
+  return Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 60_000));
+}
+
+interface HowToGetPointsProps {
+  repoFullName: string;
+  issueNumber: string;
+  isAuthenticated: boolean;
+  isClosed: boolean;
+}
+
+/** Explains the automatic PR detection and lets a signed-in user trigger their own sync. */
+function HowToGetPoints({ repoFullName, issueNumber, isAuthenticated, isClosed }: HowToGetPointsProps) {
+  const [result, setResult] = useState<TriggerSyncResponse | null>(null);
+
+  const syncMutation = useMutation({
+    mutationFn: triggerMySync,
+    onMutate: () => setResult(null),
+    onSuccess: (data) => setResult(data),
+  });
+
+  const notConnected =
+    syncMutation.isError &&
+    getApiErrorStatus(syncMutation.error) === 400 &&
+    getApiErrorCode(syncMutation.error) === 'github_not_connected';
+
+  return (
+    <div className="bg-brand border-[3px] border-black rounded-[16px] neo-shadow-lg p-6">
+      <h2 className="text-lg font-black text-black font-display mb-4 uppercase tracking-tight flex items-center gap-2">
+        <GitPullRequest className="h-5 w-5" />
+        How to get points
+      </h2>
+
+      <p className="text-xs font-bold text-black/80 font-body leading-snug mb-4">
+        Open a PR on <span className="font-black">{repoFullName}</span> whose description says{' '}
+        <code className="px-1.5 py-0.5 bg-white border border-black rounded text-[11px] font-black">Closes #{issueNumber}</code>.
+        When it&apos;s merged we detect it automatically (usually within ~20 minutes).
+      </p>
+
+      {isClosed && (
+        <p className="text-[11px] font-bold text-black/70 font-body mb-4">
+          This issue is already closed on GitHub.
+        </p>
+      )}
+
+      {!isAuthenticated ? (
+        <div className="bg-white/90 border-2 border-black rounded-[12px] p-4 text-center">
+          <p className="text-xs font-bold text-black mb-3">Sign in and connect GitHub so we can credit your merged PRs</p>
+          <Link to="/login">
+            <Button variant="white" size="sm" className="w-full">Sign In</Button>
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Button
+            variant="white"
+            className="w-full py-3 neo-shadow-sm active:shadow-none"
+            loading={syncMutation.isPending}
+            onClick={() => syncMutation.mutate()}
+          >
+            {!syncMutation.isPending && <RefreshCw className="h-4 w-4" />}
+            Sync now
+          </Button>
+
+          {result?.queued && (
+            <div className="px-3 py-2 bg-white border-2 border-black rounded-[12px] text-[11px] font-black text-green-700 flex items-center gap-2">
+              <CheckCircle className="h-3.5 w-3.5 flex-shrink-0" />
+              Sync queued. Your merged PRs will be checked shortly.
+            </div>
+          )}
+
+          {result && !result.queued && (
+            <div className="px-3 py-2 bg-white border-2 border-black rounded-[12px] text-[11px] font-black text-black/70 flex items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+              {result.nextAllowedAt
+                ? `Synced recently. You can sync again in ~${minutesUntil(result.nextAllowedAt)} min.`
+                : 'A sync is already in progress.'}
+            </div>
+          )}
+
+          {notConnected && (
+            <div className="px-3 py-2 bg-white border-2 border-black rounded-[12px] text-[11px] font-black text-black flex items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 flex-shrink-0 text-red-600" />
+              <span>
+                Connect your GitHub account to earn points.{' '}
+                <Link to="/dashboard" className="underline hover:text-brand-dark">Connect on your dashboard</Link>
+              </span>
+            </div>
+          )}
+
+          {syncMutation.isError && !notConnected && (
+            <div className="px-3 py-2 bg-red-50 border-2 border-black rounded-[12px] text-[11px] font-black text-red-600 flex items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+              {getApiErrorMessage(syncMutation.error, 'Could not start a sync. Please try again.')}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function IssuePage() {
   const { owner, name, id } = useParams<{ owner: string; name: string; id: string }>();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const qc = useQueryClient();
 
   const [hints, setHints] = useState<(Hint | null)[]>([null, null, null]);
   const [hintLoading, setHintLoading] = useState<Record<number, boolean>>({});
-  const [prUrl, setPrUrl] = useState('');
-  const [resolveError, setResolveError] = useState<string | null>(null);
-  const [isWarningModalOpen, setIsWarningModalOpen] = useState(false);
-  const [resolveResult, setResolveResult] = useState<{
-    points_earned: number;
-    already_resolved: boolean;
-  } | null>(null);
 
-  const { data: issue, isLoading } = useQuery({
-    queryKey: ['issue', owner, name, id],
-    queryFn: async () => {
-      const result = await getRepoIssues(owner!, name!, { limit: 100 });
-      return result.issues.find((i) => i.id === id) ?? null;
+  const {
+    data: issue,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({
+    queryKey: ['issue', id],
+    queryFn: () => getIssue(id!),
+    enabled: !!id,
+    // A missing issue will not appear on retry.
+    retry: (failureCount, err) => {
+      const status = getApiErrorStatus(err);
+      return status !== 400 && status !== 404 && failureCount < 1;
     },
-    enabled: !!owner && !!name && !!id,
   });
 
   useEffect(() => {
@@ -42,24 +146,6 @@ export default function IssuePage() {
       ? `${issue.title} — DevQuest`
       : 'Issue — DevQuest';
   }, [issue]);
-
-  const resolveMutation = useMutation({
-    mutationFn: () => resolveIssue(id!, prUrl),
-    onSuccess: (data) => {
-      setResolveError(null);
-      setResolveResult({ points_earned: data.points_earned, already_resolved: data.already_resolved });
-      void qc.invalidateQueries({ queryKey: ['leaderboard'] });
-    },
-    onError: (err: unknown) => {
-      const msg = axios.isAxiosError(err)
-        ? (err.response?.data?.error as string | undefined) ?? err.message ?? 'Failed to resolve issue'
-        : 'Failed to resolve issue';
-      setResolveError(msg);
-      if (msg.includes('Verification failed')) {
-        setIsWarningModalOpen(true);
-      }
-    },
-  });
 
   async function handleGetHint(level: 1 | 2 | 3) {
     setHintLoading((prev) => ({ ...prev, [level]: true }));
@@ -79,13 +165,32 @@ export default function IssuePage() {
     return <div className="flex justify-center py-24"><Spinner size="lg" /></div>;
   }
 
-  if (!issue) {
+  if (isError || !issue) {
+    const status = getApiErrorStatus(error);
+    if (isError && status !== 400 && status !== 404) {
+      return (
+        <ErrorState
+          title="Could not load this issue"
+          error={error}
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+          className="py-24"
+        />
+      );
+    }
     return (
-      <div className="max-w-4xl mx-auto px-4 py-24 text-center text-gray-500 text-sm font-body">
-        Issue not found.
-      </div>
+      <EmptyState
+        icon={<AlertCircle className="h-6 w-6" />}
+        title="Issue not found"
+        description="This issue may have been removed or the link is wrong."
+        action={owner && name ? <Link to={`/repos/${owner}/${name}`}><Button variant="white" size="sm">Back to repository</Button></Link> : undefined}
+        className="py-24"
+      />
     );
   }
+
+  const repoOwner = issue.repo_owner || owner || '';
+  const repoName = issue.repo_name || name || '';
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
@@ -100,8 +205,8 @@ export default function IssuePage() {
             <nav className="text-xs font-bold text-gray-400 flex items-center gap-1 mb-4 flex-wrap">
               <Link to="/" className="hover:text-black transition-colors uppercase tracking-wider">Repos</Link>
               <ChevronRight className="h-3 w-3" />
-              <Link to={`/repos/${owner}/${name}`} className="hover:text-black transition-colors truncate max-w-[150px]">
-                {owner}/{name}
+              <Link to={`/repos/${repoOwner}/${repoName}`} className="hover:text-black transition-colors truncate max-w-[150px]">
+                {repoOwner}/{repoName}
               </Link>
               <ChevronRight className="h-3 w-3" />
               <span className="text-black font-black uppercase tracking-wider">Issue Detail</span>
@@ -146,65 +251,49 @@ export default function IssuePage() {
         {/* RIGHT COLUMN: Actions, Stats, Hints */}
         <div className="lg:col-span-4 flex flex-col gap-6">
           
-          {/* Tile: Resolve (PR Submit) */}
-          <div className="bg-brand border-[3px] border-black rounded-[16px] neo-shadow-lg p-6">
-            <h2 className="text-lg font-black text-black font-display mb-4 uppercase tracking-tight flex items-center gap-2">
-              <CheckCircle className="h-5 w-5" />
-              Mark as Resolved
-            </h2>
-            
-            {!isAuthenticated ? (
-              <div className="bg-white/90 border-2 border-black rounded-[12px] p-4 text-center">
-                <p className="text-xs font-bold text-black mb-3">Sign in to claim points</p>
-                <Link to="/login">
-                  <Button variant="white" size="sm" className="w-full">Sign In</Button>
-                </Link>
-              </div>
-            ) : resolveResult ? (
-              <div className="bg-white border-2 border-black rounded-[12px] p-4">
-                {resolveResult.already_resolved ? (
-                  <div className="flex flex-col items-center gap-2 text-center py-2">
-                    <AlertCircle className="h-8 w-8 text-gray-400" />
-                    <p className="text-sm font-black text-gray-500">Already Resolved</p>
-                  </div>
+          {/* Tile: Solved by */}
+          {issue.solvedBy && (
+            <div className="bg-white border-[3px] border-black rounded-[16px] neo-shadow p-6">
+              <h2 className="text-lg font-black text-black font-display mb-4 uppercase tracking-tight flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-warning" />
+                Solved
+              </h2>
+              <div className="flex items-center gap-3">
+                {issue.solvedBy.avatarUrl ? (
+                  <img src={issue.solvedBy.avatarUrl} alt="" className="h-10 w-10 rounded-full border-2 border-black shadow-sm" />
                 ) : (
-                  <div className="flex flex-col items-center gap-2 text-center py-2 text-green-600">
-                    <CheckCircle className="h-8 w-8" />
-                    <p className="text-lg font-black">+{resolveResult.points_earned} PTS</p>
-                    <p className="text-xs font-bold uppercase tracking-widest text-black/60">Points Earned!</p>
+                  <div className="h-10 w-10 rounded-full bg-surface border-2 border-black flex items-center justify-center font-black">
+                    {issue.solvedBy.username.charAt(0).toUpperCase()}
                   </div>
                 )}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-4">
-                <p className="text-xs font-bold text-black/80 font-body leading-snug">
-                  Paste your Pull Request link below to verify your contribution and claim rewards.
+                <p className="text-sm font-black text-black">
+                  Solved by{' '}
+                  <Link to={`/profile/${issue.solvedBy.username}`} className="underline hover:text-brand-dark">
+                    @{issue.solvedBy.username}
+                  </Link>{' '}
+                  <span className="text-green-600">(+{issue.solvedBy.points})</span>
                 </p>
-                <input
-                  type="text"
-                  value={prUrl}
-                  onChange={(e) => setPrUrl(e.target.value)}
-                  placeholder="github.com/.../pull/123"
-                  className="w-full bg-white border-2 border-black rounded-[12px] px-3 py-2.5 text-sm font-bold placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-dark transition-all"
-                />
-                <Button
-                  variant="white"
-                  className="w-full py-3 neo-shadow-sm active:shadow-none"
-                  disabled={!prUrl.trim()}
-                  loading={resolveMutation.isPending}
-                  onClick={() => { setResolveError(null); resolveMutation.mutate(); }}
-                >
-                  Claim Rewards
-                </Button>
-                {resolveError && (
-                  <div className="mt-1 px-3 py-2 bg-red-50 border-2 border-black rounded-[12px] text-[10px] font-black text-red-600 flex items-center gap-2">
-                    <AlertCircle className="h-3 w-3" />
-                    {resolveError}
-                  </div>
-                )}
               </div>
-            )}
-          </div>
+              {issue.solvedBy.prUrl && (
+                <a
+                  href={issue.solvedBy.prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-block text-xs font-bold text-gray-500 hover:text-black underline"
+                >
+                  View merged pull request
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* Tile: How to get points */}
+          <HowToGetPoints
+            repoFullName={`${repoOwner}/${repoName}`}
+            issueNumber={issue.external_id}
+            isAuthenticated={isAuthenticated}
+            isClosed={issue.state === 'closed'}
+          />
 
           {/* Tile: GitHub Link & Author */}
           <div className="bg-white border-[3px] border-black rounded-[16px] neo-shadow p-6">
@@ -214,12 +303,12 @@ export default function IssuePage() {
                   <img src={issue.author_avatar_url} alt="" className="h-10 w-10 rounded-full border-2 border-black shadow-sm" />
                 ) : (
                   <div className="h-10 w-10 rounded-full bg-surface border-2 border-black flex items-center justify-center font-black">
-                    {issue.author_username?.charAt(0).toUpperCase()}
+                    {issue.author_username?.charAt(0).toUpperCase() ?? '?'}
                   </div>
                 )}
                 <div>
                   <p className="text-xs font-bold text-gray-500 uppercase tracking-tighter">Reporter</p>
-                  <p className="text-sm font-black text-black">@{issue.author_username}</p>
+                  <p className="text-sm font-black text-black">{issue.author_username ? `@${issue.author_username}` : 'Unknown'}</p>
                 </div>
               </div>
               
@@ -279,67 +368,6 @@ export default function IssuePage() {
           )}
         </div>
       </div>
-
-      {/* Verification Error Modal */}
-      {(() => {
-        const err = resolveError ?? '';
-        let icon = <AlertCircle className="h-10 w-10 text-red-600" />;
-        let iconBg = 'bg-red-100';
-        let title = 'Verification Failed';
-        let tip = '';
-
-        if (err.includes('raised by')) {
-          icon = <ShieldAlert className="h-10 w-10 text-red-600" />;
-          iconBg = 'bg-red-100';
-          title = 'Wrong GitHub Account';
-          tip = 'You can only claim points for PRs authored by your own GitHub account. Log in with the correct account and try again.';
-        } else if (err.includes('not been merged')) {
-          icon = <GitMerge className="h-10 w-10 text-orange-500" />;
-          iconBg = 'bg-orange-100';
-          title = 'PR Not Merged Yet';
-          tip = 'The PR must be merged by the repo maintainer before you can claim points. Come back once it is merged.';
-        } else if (err.includes('issue belongs to')) {
-          icon = <GitPullRequest className="h-10 w-10 text-orange-500" />;
-          iconBg = 'bg-orange-100';
-          title = 'Wrong Repository';
-          tip = 'The PR must be in the same repository as the issue. Make sure you are submitting a PR from the correct repo.';
-        } else if (err.includes('closing keyword')) {
-          icon = <FileWarning className="h-10 w-10 text-yellow-600" />;
-          iconBg = 'bg-yellow-100';
-          title = 'Missing Closing Keyword';
-          tip = `Add a line like "closes #${issue?.external_id}" or "fixes #${issue?.external_id}" to your PR description, then resubmit.`;
-        }
-
-        return (
-          <Modal
-            isOpen={isWarningModalOpen}
-            onClose={() => setIsWarningModalOpen(false)}
-            title={title}
-          >
-            <div className="flex flex-col gap-5 pt-2">
-              <div className={`h-16 w-16 ${iconBg} border-2 border-black rounded-full flex items-center justify-center self-center neo-shadow-sm`}>
-                {icon}
-              </div>
-              <div className="text-center">
-                <p className="font-black text-black text-lg mb-2">{title}</p>
-                <p className="text-sm text-gray-600 leading-relaxed font-body">{err.replace('Verification failed: ', '')}</p>
-                {tip && (
-                  <div className="mt-5 p-4 bg-yellow-50 border-2 border-black rounded-[12px] text-xs font-bold text-yellow-900 font-body leading-relaxed text-left">
-                    {tip}
-                  </div>
-                )}
-              </div>
-              <Button
-                variant="primary"
-                className="w-full mt-2 py-3"
-                onClick={() => setIsWarningModalOpen(false)}
-              >
-                Got it
-              </Button>
-            </div>
-          </Modal>
-        );
-      })()}
     </main>
   );
 }
