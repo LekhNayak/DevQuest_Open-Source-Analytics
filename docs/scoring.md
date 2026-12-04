@@ -70,20 +70,27 @@ Edit the tables, then bump `SCORING.version` in `config/scoring.ts` and queue th
 
 ## Issue difficulty
 
-Each open GitHub issue in a catalog repo gets a score from 0 to 100, the sum of four parts:
+Each open GitHub issue in a catalog repo gets a score from 0 to 100, the sum of four parts (code: `services/scoringService.ts`):
 
 | Part | Range | From |
 |---|---|---|
-| Complexity | 0 to 40 | Sum over labels, capped at 40: `good first issue` 5, `help wanted` 10, `enhancement` 15, `bug` 20, any other label 10 (no labels counts as 10) |
-| Churn | 0 to 30 | Number of commits to the first file path mentioned in the issue body (default 10 when there is none, or when the lookup budget is spent) |
-| Type | 0 to 20 | Security or vulnerability 20, bug or crash 14, feature or enhancement 10, good first issue 5, otherwise 8 |
-| Size | 0 to 10 | Length of the issue body: under 200 characters 2, under 800 characters 5, otherwise 10 |
+| Complexity | 5 to 40 | Sum over distinct label kinds: security 25, bug, crash or regression 20, feature, enhancement or performance 15, help wanted 5, beginner 5, other topic labels 2 each (at most 6). Triage, status, component, area, priority and version labels (`Status: Unconfirmed`, `Component: DOM`, `p2-edge-case`, `6.x`) add nothing. Never below 5. |
+| Churn | 5 to 30 | Commits to the first file path named in the issue body: up to 5 commits 5, up to 20 15, up to 50 22, more 30. No file named: 5. A file named but not measured (lookup budget spent or rate limited): 10. |
+| Type | 3 to 20 | Security 20, bug 14, feature or performance 10, other 8, beginner 5, docs 3 |
+| Size | 2 to 10 | Length of the body on a log scale: 500 characters or fewer 2, rising to 10 at 6,000 or more |
 
 | Score | Label |
 |---|---|
-| 0 to 25 | Easy |
-| 26 to 50 | Medium |
-| 51 to 75 | Hard |
-| 76 to 100 | Expert |
+| 0 to 22 | Easy |
+| 23 to 32 | Medium |
+| 33 to 48 | Hard |
+| 49 to 100 | Expert |
+
+Two overrides:
+
+- **Beginner labels**: an issue with a `good first issue`-style label (see `lib/beginnerLabels.ts`) is capped at 20, so it is always Easy. The maintainers have said it is approachable.
+- **Undescribed issues**: an issue whose body has fewer than 40 characters of real text (after removing template comments, headings and checkboxes) is never below Medium. Nobody can tell what to fix.
+
+The cut-offs were calibrated on the 511 open issues in the catalog in December 2026, which gave about 13% Easy, 56% Medium, 28% Hard and 3% Expert. To re-score stored issues after changing the weights, run `npm run rescore:issues --workspace=packages/backend` (a dry run that prints the before and after distribution), then add `-- --apply` to write. It does not change bonuses already paid.
 
 Churn lookups cost one GitHub request each, so a repo sync makes at most `MAX_CHURN_LOOKUPS_PER_RUN` of them (default 25) and stops early after a rate limit.

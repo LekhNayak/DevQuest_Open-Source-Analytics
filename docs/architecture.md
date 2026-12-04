@@ -37,7 +37,7 @@ All queues use 5 attempts with exponential backoff starting at 30 s. Repo and us
 
 | Queue | Job | Concurrency | Work |
 |---|---|---|---|
-| `repo-sync` | `sync-repo` | 2 | Repo metadata and issues (fatal on failure), then languages, contributors and README (best effort). New or changed open issues are scored for difficulty. |
+| `repo-sync` | `sync-repo` | 2 | Repo metadata and issues (fatal on failure), then languages, contributors and README (best effort). New or changed open issues are scored for difficulty. A failure is stored in `repos.issues_last_error` and shown on the repo page and in `/api/health`. See [Issue sync](#issue-sync). |
 | `user-sync` | `sync-user-contributions` | 4 | Searches the user's merged PRs, scores them and writes `contributions`. See the sync diagram in the README. |
 | `maintenance` | see below | 1 | Scheduled fan-outs and housekeeping. |
 
@@ -47,9 +47,18 @@ Scheduled maintenance jobs, registered idempotently on every worker start:
 |---|---|---|
 | `heartbeat` | every 30 s | Writes `worker:heartbeat` to Redis (90 s TTL), read by `/api/health`. |
 | `fanout-user-syncs` | every 5 min | Queues up to 200 accounts whose `next_sync_at` has passed and whose token is active, with 0 to 60 s of jitter. |
-| `fanout-repo-syncs` | every 15 min | Queues up to 100 repos: featured or watched repos older than 1 hour, and repos viewed in the last 14 days older than 24 hours. |
+| `fanout-repo-syncs` | every 15 min | Queues up to 100 repos: featured or watched repos older than 1 hour, repos viewed in the last 14 days older than 24 hours, and repos part-way through a full issue pass (older than 10 minutes). |
 | `reconcile-nightly` | 03:00 UTC | Queues a `reconcile` sync for every connected account, spaced 2 s apart. A reconcile re-scans at least the last 30 days. |
 | `recompute-scores` | manual | Re-scores stored contributions whose `scoring_version` is behind `SCORING.version`, without calling GitHub. Trigger with `maintenanceQueue.add('recompute-scores', {})`. |
+
+### Issue sync
+
+Issues are read through GitHub's GraphQL API, which returns issues only. The REST issues endpoint mixes in pull requests, and on busy repos most of a page was PRs. Each `sync-repo` run does four passes (`services/issueService.ts`):
+
+1. **Beginner pass**: every open issue with a beginner label (`good first issue` and similar), so a new repo shows them on its first sync.
+2. **Full pass**: all open issues, newest first, `MAX_BACKFILL_PAGES_PER_RUN` pages of 100 per run. The cursor is saved in `repos.issues_backfill_cursor`, so a large repo is read over several runs. GitHub's exact open-issue count is saved in `repos.github_open_issues`. A new full pass starts `ISSUE_FULL_PASS_HOURS` after the last one finished.
+3. **Incremental pass**: issues updated since the last sync, open and closed, so edits and closures show up between full passes.
+4. **Reconcile**: when a full pass finishes, open rows it never saw (`issues.last_seen_open_at` older than the pass start) are marked closed. It refuses to close more than 20 rows if that is also more than half the repo's open rows, and logs a warning instead.
 
 ### GitHub errors in jobs
 
@@ -124,6 +133,7 @@ Any failure redirects to `/login?github=error&reason=<code>`. Connecting GitHub 
 | 014 | `github_accounts`; unique GitHub usernames |
 | 015 | Groups and memberships, seeded with the college subgroups |
 | 016 | `contributions`, backfilled from legacy claims |
+| 017 | Issue sync state: `repos.github_open_issues`, the full-pass cursor and times, the last sync error; `issues.last_seen_open_at` |
 
 ## Caching
 

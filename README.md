@@ -116,7 +116,7 @@ More detail, including the data model and the sign-in flow: [docs/architecture.m
 | Frontend | React 18, Vite 5, TypeScript, React Router 6, TanStack Query 5, Zustand, Tailwind CSS, Recharts, Framer Motion |
 | API | Node.js 18+, Express 4, TypeScript, express-validator, helmet, express-rate-limit |
 | Jobs | BullMQ on Redis: three queues, a separate worker process, scheduled maintenance jobs |
-| Database | PostgreSQL (Neon in production) via `pg`, 16 plain SQL migrations |
+| Database | PostgreSQL (Neon in production) via `pg`, 17 plain SQL migrations |
 | Auth | Email and password (`scrypt`), GitHub OAuth, JWT sessions, AES-256-GCM encrypted GitHub tokens |
 | AI hints | Groq API (`llama-3.1-8b-instant`) through the `openai` SDK |
 | Deploy | Docker, nginx, GitLab CI, AWS ECR, AWS EC2 |

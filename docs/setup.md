@@ -66,7 +66,8 @@ All variables live in the repository root `.env`. The API, worker, migration run
 | `RUN_INLINE_WORKER` | no | `index.ts` | `true` runs workers inside the API. Use `false` in production. |
 | `SCORING_MIN_REPO_STARS` | no | `config/scoring.ts` | PRs to repos with fewer stars earn nothing. Default 10. |
 | `BACKFILL_DAYS` | no | `config/scoring.ts` | How far back the first sync looks. Default 365. |
-| `MAX_ISSUE_PAGES_INITIAL` | no | `services/issueService.ts` | Pages of 100 open issues fetched on a repo's first sync. Default 10. |
+| `MAX_BACKFILL_PAGES_PER_RUN` | no | `services/issueService.ts` | Pages of 100 open issues the full pass reads per repo sync; the next sync continues from a saved cursor. Default 5. |
+| `ISSUE_FULL_PASS_HOURS` | no | `services/issueService.ts` | Hours between full open-issue passes. Each finished pass closes issues GitHub no longer lists as open. Default 24. |
 | `MAX_CHURN_LOOKUPS_PER_RUN` | no | `services/issueService.ts` | GitHub commit-history lookups per repo sync for difficulty scoring. `0` disables. Default 25. |
 | `VITE_API_URL` | no | `packages/frontend/src/api/client.ts` | Build-time API base for the frontend. Default `/api`. |
 
