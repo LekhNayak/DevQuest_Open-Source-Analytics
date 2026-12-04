@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import { getRedis } from '../lib/redis';
 import { log } from '../lib/logger';
+import { isBeginnerLabel } from '../lib/beginnerLabels';
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
@@ -76,6 +77,7 @@ const TTL = {
   COMMITS:         30 * 60,
   COMMIT_ACTIVITY: 60 * 60,
   SEARCH:          10 * 60,
+  BEGINNER_LABELS: 6 * 60 * 60,
 } as const;
 
 // ─── Mapped return types ──────────────────────────────────────────────────────
@@ -125,6 +127,15 @@ export interface MappedIssue {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+}
+
+/** One page of a GraphQL issue listing. */
+export interface IssuePage {
+  issues: MappedIssue[];
+  hasNextPage: boolean;
+  endCursor: string | null;
+  /** Issues matching the query's filter across all pages; for the plain OPEN query GitHub's exact open-issue count. */
+  totalCount: number;
 }
 
 export interface CommitActivity {
@@ -760,6 +771,195 @@ export async function getViewer(
   };
 }
 
+// ─── GraphQL: repository issues ───────────────────────────────────────────────
+// Unlike REST `GET /repos/{o}/{r}/issues` these return issues only (no pull requests taking up pages)
+// and carry `totalCount`, GitHub's exact count for the filter. A 100-issue page costs ~2 of the 5000
+// hourly GraphQL points.
+
+const ISSUE_FIELDS = /* GraphQL */ `
+  fragment IssueFields on Issue {
+    number
+    title
+    body
+    state
+    url
+    createdAt
+    updatedAt
+    closedAt
+    comments { totalCount }
+    author { login avatarUrl }
+    labels(first: 30) { nodes { name color } }
+    assignees(first: 10) { nodes { login avatarUrl } }
+  }
+`;
+
+/** Open issues, newest first: the order of GitHub's Issues tab. */
+const OPEN_ISSUES_QUERY = /* GraphQL */ `
+  query OpenIssues($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      issues(states: [OPEN], first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ...IssueFields }
+      }
+    }
+  }
+  ${ISSUE_FIELDS}
+`;
+
+/** Open AND closed issues updated since a point in time, oldest-updated first so a cut-off run can resume. */
+const UPDATED_ISSUES_QUERY = /* GraphQL */ `
+  query UpdatedIssues($owner: String!, $name: String!, $since: DateTime!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      issues(
+        states: [OPEN, CLOSED]
+        first: 100
+        after: $after
+        filterBy: { since: $since }
+        orderBy: { field: UPDATED_AT, direction: ASC }
+      ) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ...IssueFields }
+      }
+    }
+  }
+  ${ISSUE_FIELDS}
+`;
+
+/** Open issues carrying ANY of the given labels (verified: `filterBy.labels` is OR, not AND). */
+const LABELED_ISSUES_QUERY = /* GraphQL */ `
+  query LabeledIssues($owner: String!, $name: String!, $labels: [String!], $after: String) {
+    repository(owner: $owner, name: $name) {
+      issues(
+        states: [OPEN]
+        first: 100
+        after: $after
+        filterBy: { labels: $labels }
+        orderBy: { field: CREATED_AT, direction: DESC }
+      ) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ...IssueFields }
+      }
+    }
+  }
+  ${ISSUE_FIELDS}
+`;
+
+const REPO_LABELS_QUERY = /* GraphQL */ `
+  query RepoLabels($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      labels(first: 100, after: $after, orderBy: { field: NAME, direction: ASC }) {
+        pageInfo { hasNextPage endCursor }
+        nodes { name }
+      }
+    }
+  }
+`;
+
+interface GqlIssueNode {
+  number: number;
+  title: string;
+  body: string | null;
+  state: 'OPEN' | 'CLOSED';
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  comments: { totalCount: number } | null;
+  /** null for deleted ("ghost") accounts */
+  author: { login: string; avatarUrl: string } | null;
+  labels: { nodes: Array<{ name: string; color: string } | null> | null } | null;
+  assignees: { nodes: Array<{ login: string; avatarUrl: string } | null> | null } | null;
+}
+
+interface GqlIssuesData {
+  repository: {
+    issues: {
+      totalCount: number;
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<GqlIssueNode | null> | null;
+    };
+  } | null;
+}
+
+interface GqlLabelsData {
+  repository: {
+    labels: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<{ name: string } | null> | null;
+    } | null;
+  } | null;
+}
+
+function mapGqlIssue(n: GqlIssueNode): MappedIssue {
+  return {
+    external_id:       String(n.number),
+    source:            'github',
+    title:             n.title,
+    // GraphQL returns '' for an empty body where REST (and the webhook payload) return null
+    body:              n.body === '' ? null : n.body,
+    state:             n.state === 'OPEN' ? 'open' : 'closed',
+    labels:            (n.labels?.nodes ?? [])
+      .filter((l): l is { name: string; color: string } => l !== null)
+      .map((l) => ({ name: l.name, color: l.color })),
+    assignees:         (n.assignees?.nodes ?? [])
+      .filter((a): a is { login: string; avatarUrl: string } => a !== null)
+      .map((a) => ({ login: a.login, avatar_url: a.avatarUrl })),
+    author_username:   n.author?.login ?? 'ghost',
+    author_avatar_url: n.author?.avatarUrl ?? '',
+    github_url:        n.url,
+    comment_count:     n.comments?.totalCount ?? 0,
+    created_at:        n.createdAt,
+    updated_at:        n.updatedAt,
+    closed_at:         n.closedAt ?? null,
+  };
+}
+
+/** A missing or inaccessible repository is a GraphQL error, not an HTTP 404: translate it. */
+function rethrowMissingRepo(err: unknown, owner: string, repo: string): never {
+  if (err instanceof GithubHttpError && /Could not resolve to a Repository/i.test(err.message)) {
+    throw new GithubNotFoundError(`GitHub: repository ${owner}/${repo} not found`, 404);
+  }
+  throw err;
+}
+
+async function fetchIssuePage(
+  client: GithubClient,
+  query: string,
+  owner: string,
+  repo: string,
+  variables: Record<string, unknown>,
+): Promise<IssuePage> {
+  let data: GqlIssuesData;
+  try {
+    data = await client.graphql<GqlIssuesData>(query, { owner, name: repo, ...variables });
+  } catch (err) {
+    return rethrowMissingRepo(err, owner, repo);
+  }
+
+  const conn = data.repository?.issues;
+  if (!conn) throw new GithubNotFoundError(`GitHub: repository ${owner}/${repo} not found`, 404);
+
+  // A cursor-less "next page" would silently end a pass early and let the reconcile step close live issues
+  if (conn.pageInfo.hasNextPage && !conn.pageInfo.endCursor) {
+    throw new GithubHttpError(200, `GitHub GraphQL: ${owner}/${repo} has another issue page but no endCursor`);
+  }
+
+  return {
+    issues:      (conn.nodes ?? []).filter((n): n is GqlIssueNode => n !== null).map(mapGqlIssue),
+    hasNextPage: conn.pageInfo.hasNextPage,
+    endCursor:   conn.pageInfo.endCursor ?? null,
+    totalCount:  conn.totalCount,
+  };
+}
+
+/** Labels are listed 100 per page; no repository comes close to this many. */
+const LABEL_MAX_PAGES = 10;
+/** More beginner label names than this is a sign something is off; the rest is ignored. */
+const MAX_BEGINNER_LABELS = 20;
+
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 interface CacheOpts<T> {
@@ -924,10 +1124,110 @@ class GitHubService {
     }
   }
 
+  // ── GraphQL issue listing (used by the issue sync; never cached: syncs need fresh data) ──
+
+  /** One page (100) of OPEN issues, newest first. `totalCount` is GitHub's exact open-issue count. */
+  async getOpenIssuesPage(owner: string, repo: string, after: string | null = null): Promise<IssuePage> {
+    return fetchIssuePage(this.client, OPEN_ISSUES_QUERY, owner, repo, { after });
+  }
+
+  /** One page (100) of OPEN and CLOSED issues updated at or after `since`, oldest-updated first. */
+  async getIssuesUpdatedSincePage(
+    owner: string,
+    repo: string,
+    since: string,
+    after: string | null = null,
+  ): Promise<IssuePage> {
+    return fetchIssuePage(this.client, UPDATED_ISSUES_QUERY, owner, repo, { since, after });
+  }
+
   /**
-   * Lists issues (never pull requests), following Link pagination. With `since` the results are
-   * ordered `updated asc`, so a truncated run can resume from the last issue's `updated_at`.
-   * Not cached: this is for sync jobs.
+   * Issues updated since `since` (open and closed, oldest-updated first), at most `maxPages` pages.
+   * When truncated, the last issue's `updated_at` is where the next run should resume.
+   */
+  async listIssuesUpdatedSince(
+    owner: string,
+    repo: string,
+    since: string,
+    maxPages: number,
+  ): Promise<{ issues: MappedIssue[]; truncated: boolean }> {
+    const issues: MappedIssue[] = [];
+    let after: string | null = null;
+    for (let page = 1; ; page++) {
+      const p = await this.getIssuesUpdatedSincePage(owner, repo, since, after);
+      issues.push(...p.issues);
+      if (!p.hasNextPage) return { issues, truncated: false };
+      if (page >= maxPages) return { issues, truncated: true };
+      after = p.endCursor;
+    }
+  }
+
+  /**
+   * Names of the repository's labels that count as "beginner" (isBeginnerLabel), as GitHub spells them.
+   * Cached for hours: labels rarely change and the sync asks on every run.
+   */
+  async getBeginnerLabelNames(owner: string, repo: string, opts?: { fresh?: boolean }): Promise<string[]> {
+    return this.cached(
+      this.key('beginner-labels', owner, repo),
+      TTL.BEGINNER_LABELS,
+      async () => {
+        const names: string[] = [];
+        let after: string | null = null;
+        for (let page = 1; page <= LABEL_MAX_PAGES; page++) {
+          let data: GqlLabelsData;
+          try {
+            data = await this.client.graphql<GqlLabelsData>(REPO_LABELS_QUERY, { owner, name: repo, after });
+          } catch (err) {
+            return rethrowMissingRepo(err, owner, repo);
+          }
+          if (!data.repository) throw new GithubNotFoundError(`GitHub: repository ${owner}/${repo} not found`, 404);
+          const labels = data.repository.labels;
+          if (!labels) break;
+
+          for (const l of labels.nodes ?? []) if (l && isBeginnerLabel(l.name)) names.push(l.name);
+          if (!labels.pageInfo.hasNextPage) break;
+          if (page === LABEL_MAX_PAGES) {
+            log.warn('GITHUB', `${owner}/${repo}: more than ${LABEL_MAX_PAGES * 100} labels; later ones are not checked for beginner labels`);
+            break;
+          }
+          after = labels.pageInfo.endCursor;
+        }
+        if (names.length > MAX_BEGINNER_LABELS) {
+          log.warn('GITHUB', `${owner}/${repo}: ${names.length} beginner labels; using the first ${MAX_BEGINNER_LABELS}`);
+        }
+        return names.slice(0, MAX_BEGINNER_LABELS);
+      },
+      opts,
+    );
+  }
+
+  /**
+   * Every OPEN issue carrying a beginner label (newest first), at most `maxPages` pages. A repo rarely
+   * has more than one page of them, so this normally completes. `labels` are the names that matched.
+   */
+  async listOpenBeginnerIssues(
+    owner: string,
+    repo: string,
+    maxPages: number,
+  ): Promise<{ issues: MappedIssue[]; truncated: boolean; labels: string[] }> {
+    const labels = await this.getBeginnerLabelNames(owner, repo);
+    if (labels.length === 0) return { issues: [], truncated: false, labels };
+
+    const issues: MappedIssue[] = [];
+    let after: string | null = null;
+    for (let page = 1; ; page++) {
+      const p = await fetchIssuePage(this.client, LABELED_ISSUES_QUERY, owner, repo, { labels, after });
+      issues.push(...p.issues);
+      if (!p.hasNextPage) return { issues, truncated: false, labels };
+      if (page >= maxPages) return { issues, truncated: true, labels };
+      after = p.endCursor;
+    }
+  }
+
+  /**
+   * REST listing (issues and pull requests are mixed; PRs are filtered out after the fact, so a page can
+   * hold far fewer than 100 issues). The sync now uses the GraphQL methods above; kept for other callers.
+   * Not cached.
    */
   async listIssues(
     owner: string,

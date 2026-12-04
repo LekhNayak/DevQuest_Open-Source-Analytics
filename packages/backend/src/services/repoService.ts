@@ -9,6 +9,8 @@ const CONTRIBUTOR_MAX_PAGES = 5;
 /** repo_languages.bytes is a 32-bit INT. */
 const INT_MAX = 2_147_483_647;
 const MAX_ERROR_LENGTH = 500;
+/** repos.issues_last_error is shown in the UI and /api/health: keep it to one short line. */
+const MAX_ISSUES_ERROR_LENGTH = 300;
 
 async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -193,11 +195,43 @@ async function setRepoState(repoId: string, state: string, error: string | null 
   }
 }
 
+/** Defence in depth: nothing that looks like a credential may end up in a column the UI displays. */
+function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '[token]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [redacted]')
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@\S+/gi, '[url]');
+}
+
+/** "BadCredentialsError: GitHub rejected the credentials for bucket "server"" — class and message, one line. */
+function describeSyncError(err: unknown): string {
+  const kind = err instanceof Error ? err.name : 'Error';
+  return redactSecrets(`${kind}: ${errorMessage(err)}`).replace(/\s+/g, ' ').trim().slice(0, MAX_ISSUES_ERROR_LENGTH);
+}
+
+/**
+ * Remembers why a repo's last sync failed (cleared by the next successful one), so a bad GitHub token or
+ * a rate limit is visible in the UI and /api/health instead of silently freezing the catalog.
+ */
+async function recordIssueSyncError(repoId: string, err: unknown): Promise<void> {
+  try {
+    await pool.query(
+      'UPDATE repos SET issues_last_error = $2, issues_last_error_at = NOW() WHERE id = $1',
+      [repoId, describeSyncError(err)],
+    );
+  } catch (dbErr) {
+    // Never let bookkeeping hide the error that is being handled
+    log.error('REPO', `could not record the sync error for ${repoId}: ${errorMessage(dbErr)}`);
+  }
+}
+
 /**
  * Full refresh of one catalog repo: metadata (upserted by github_id), languages, contributors,
  * README and issues. Metadata and issue failures are fatal (state 'error', error rethrown so BullMQ
  * retries and workers/errorHandling.ts can react to rate limits); languages, contributors and README
- * failures are logged and skipped. Bumps the stats cache version when done.
+ * failures are logged and skipped. A fatal failure of any kind (credentials and rate limits included)
+ * is also written to issues_last_error / issues_last_error_at, which a successful sync clears.
+ * Bumps the stats cache version when done.
  */
 export async function syncRepoFull(repoId: string, owner: string, name: string): Promise<void> {
   const { rows: previous } = await pool.query<{ prev: string }>(
@@ -239,11 +273,15 @@ export async function syncRepoFull(repoId: string, owner: string, name: string):
     await syncIssuesIncremental(targetId, o, n);
 
     await pool.query(
-      `UPDATE repos SET sync_state = 'ready', sync_error = NULL WHERE id = $1`,
+      `UPDATE repos
+          SET sync_state = 'ready', sync_error = NULL,
+              issues_last_error = NULL, issues_last_error_at = NULL
+        WHERE id = $1`,
       [targetId],
     );
     await bumpStatsVersion();
   } catch (err) {
+    await recordIssueSyncError(targetId, err);
     if (err instanceof RateLimitError) {
       // The job is retried when the window reopens: don't show an error meanwhile
       await setRepoState(targetId, previousState === 'syncing' ? 'pending' : previousState, undefined);

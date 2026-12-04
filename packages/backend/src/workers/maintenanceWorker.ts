@@ -87,6 +87,12 @@ async function fanoutRepoSyncs(): Promise<void> {
                 r.last_requested_at > NOW() - INTERVAL '14 days'
                 AND (r.meta_synced_at IS NULL OR r.meta_synced_at < NOW() - INTERVAL '24 hours')
               )
+              -- A full open-issue pass is part-way through (see issueService): keep it moving every
+              -- fan-out instead of waiting an hour per MAX_BACKFILL_PAGES_PER_RUN pages.
+              OR (
+                r.issues_backfill_cursor IS NOT NULL
+                AND (r.meta_synced_at IS NULL OR r.meta_synced_at < NOW() - INTERVAL '10 minutes')
+              )
             )
       ORDER BY r.meta_synced_at ASC NULLS FIRST
       LIMIT ${REPO_FANOUT_LIMIT}`,

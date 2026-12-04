@@ -47,6 +47,15 @@ export interface RepoSummary {
   forks:       number;
   /** DB count of open (non-PR) GitHub issues in the catalog; NOT GitHub's open_issues_count. */
   open_issues: number;
+  /** GitHub's exact open-issue count (GraphQL totalCount, issues only); null until a backfill page was read. */
+  github_open_issues: number | null;
+  /** When the issue watermark was last advanced (the last successful issue sync). */
+  issues_synced_at: string | null;
+  /** A full pass over the repo's open issues has finished and none is in progress. */
+  issues_backfill_complete: boolean;
+  /** Why the last sync failed (class + message, short); null after a successful sync. */
+  issues_last_error: string | null;
+  issues_last_error_at: string | null;
   topics:      string[];
   github_url:  string;
   updated_at:  string;
@@ -63,6 +72,11 @@ interface RepoRow {
   stars:       number;
   forks:       number;
   open_issues: number;
+  github_open_issues: number | null;
+  issues_synced_at: Date | string | null;
+  issues_backfill_complete: boolean;
+  issues_last_error: string | null;
+  issues_last_error_at: Date | string | null;
   topics:      string[] | null;
   github_url:  string;
   updated_at:  Date | string;
@@ -71,14 +85,20 @@ interface RepoRow {
 /**
  * Column list every repo endpoint selects (query alias `r` = repos). open_issues is the number of
  * open GitHub issues the catalog holds for the repo, via a correlated subquery that is served by
- * idx_issues_repo_state_difficulty.
+ * idx_issues_repo_state_difficulty. The issue-sync columns (migration 017) let the UI say "imported X of
+ * Y" (open_issues of github_open_issues), when it last synced and why a sync failed.
  */
 const REPO_COLUMNS = `
   r.id, r.owner, r.name, r.full_name, r.description, r.language,
   r.stars, r.forks, r.topics, r.updated_at,
   COALESCE(r.github_url, 'https://github.com/' || r.full_name) AS github_url,
   (SELECT COUNT(*)::int FROM issues oi
-    WHERE oi.repo_id = r.id AND oi.source = 'github' AND oi.state = 'open') AS open_issues`;
+    WHERE oi.repo_id = r.id AND oi.source = 'github' AND oi.state = 'open') AS open_issues,
+  r.github_open_issues,
+  r.github_issues_synced_at AS issues_synced_at,
+  (r.issues_backfill_completed_at IS NOT NULL AND r.issues_backfill_cursor IS NULL) AS issues_backfill_complete,
+  r.issues_last_error,
+  r.issues_last_error_at`;
 
 function iso(value: Date | string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
@@ -96,6 +116,11 @@ function toRepoSummary(row: RepoRow): RepoSummary {
     stars:       row.stars,
     forks:       row.forks,
     open_issues: row.open_issues,
+    github_open_issues:       row.github_open_issues,
+    issues_synced_at:         iso(row.issues_synced_at),
+    issues_backfill_complete: row.issues_backfill_complete,
+    issues_last_error:        row.issues_last_error,
+    issues_last_error_at:     iso(row.issues_last_error_at),
     topics:      row.topics ?? [],
     github_url:  row.github_url,
     updated_at:  iso(row.updated_at) ?? new Date(0).toISOString(),
@@ -216,7 +241,9 @@ router.get(
 // GitHub search (Redis-cached 10 min). Results already in the catalog come back with their
 // catalog row (real id, DB open_issues, inCatalog: true); the rest have id '' and inCatalog: false.
 // For those open_issues is GitHub's open_issues_count (which includes PRs) and updated_at is the
-// time of the search, because the GitHub search mapping carries no updated_at.
+// time of the search, because the GitHub search mapping carries no updated_at. They have no issue-sync
+// state either: github_open_issues / issues_synced_at / issues_last_error(_at) are null and
+// issues_backfill_complete is false.
 
 router.get(
   '/search',
@@ -268,6 +295,11 @@ router.get(
         stars:       g.stars,
         forks:       g.forks,
         open_issues: g.open_issues_count,
+        github_open_issues:       null,
+        issues_synced_at:         null,
+        issues_backfill_complete: false,
+        issues_last_error:        null,
+        issues_last_error_at:     null,
         topics:      g.topics,
         github_url:  g.github_url,
         updated_at:  searchedAt,
@@ -345,7 +377,6 @@ router.delete(
 const DETAIL_COLUMNS = `
   ${REPO_COLUMNS},
   r.license, r.homepage, r.sync_state, r.sync_error,
-  r.github_issues_synced_at AS issues_synced_at,
   (r.sync_state IN ('pending', 'error')
      OR r.meta_synced_at IS NULL
      OR r.meta_synced_at < NOW() - INTERVAL '6 hours') AS needs_sync,
@@ -376,7 +407,6 @@ interface DetailRow extends RepoRow {
   homepage:         string | null;
   sync_state:       'pending' | 'syncing' | 'ready' | 'error';
   sync_error:       string | null;
-  issues_synced_at: Date | string | null;
   needs_sync:       boolean;
   languages:        { language: string; percentage: number }[];
   contributors:     { github_username: string; github_avatar_url: string | null; contributions: number }[];
@@ -439,7 +469,6 @@ router.get(
       contributors:     row.contributors,
       sync_state:       row.sync_state,
       sync_error:       row.sync_error,
-      issues_synced_at: iso(row.issues_synced_at),
       watched:          row.watched,
     });
   }),
