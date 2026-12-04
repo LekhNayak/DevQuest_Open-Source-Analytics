@@ -71,7 +71,8 @@ Failures set `success: false`, an `error` message, and sometimes a machine-reada
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/issues` | none | Issues across the catalog. `difficulty`, `language`, `label`, `page`, `limit` (max 100). |
+| GET | `/issues` | none | Open issues across the catalog. `difficulty`, `language`, `repo` (`owner/name`), `labels` (comma separated, any may match), `label` (substring), `beginner=true` (good first issue and similar labels), `unassigned=true`, `sort` (`recommended`, `newest`, `easiest`, `discussed`), `page`, `limit` (max 100). Each issue carries `repo_full_name` and `is_beginner`. |
+| GET | `/issues/facets` | none | What `/issues` can filter by: top labels with colour and open-issue count (`labels`, max 100, default 30), languages, repos, and totals (`open`, `beginner`, `unassigned`, `repos`). |
 | GET | `/issues/:id` | none | One issue by UUID, with its repo and the member whose merged PR closed it, if any. |
 | POST | `/hints/:issueId/1` | JWT | Level 1 hint. |
 | POST | `/hints/:issueId/2` | JWT | Level 2 hint. Requires level 1 first. |
