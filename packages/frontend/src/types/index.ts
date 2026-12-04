@@ -321,6 +321,15 @@ export interface RepoSummary {
   forks: number;
   /** DB count of open non-PR issues */
   open_issues: number;
+  /** GitHub's exact open-issue count (issues only, no PRs); null when unknown. */
+  github_open_issues?: number | null;
+  /** When issues were last synced (ISO). */
+  issues_synced_at?: string | null;
+  /** True once every open issue has been imported. */
+  issues_backfill_complete?: boolean;
+  /** Last issue-sync failure message and when it happened (ISO). */
+  issues_last_error?: string | null;
+  issues_last_error_at?: string | null;
   topics: string[];
   github_url: string;
   updated_at: string;
@@ -374,4 +383,43 @@ export interface Meta {
   points: Record<Difficulty, number>;
   scoring: { minRepoStars: number; perRepoDailyCap: number; dailyCap: number };
   college: { name: string; slug: 'college' };
+}
+
+// ─── Global issue browser (GET /api/issues, /api/issues/facets) ─────────────
+
+/** An open issue from GET /api/issues: the issue plus the repo it belongs to. */
+export interface CatalogIssue extends Issue {
+  repo_full_name: string;
+  repo_owner: string;
+  repo_name: string;
+  repo_language: string | null;
+  /** Has a beginner label such as "good first issue". */
+  is_beginner: boolean;
+}
+
+export type IssueSort = 'recommended' | 'newest' | 'easiest' | 'discussed';
+
+export interface IssueListParams {
+  difficulty?: DifficultyLabel;
+  language?: string;
+  repo?: string;
+  /** Label names; an issue matches if it has any of them. */
+  labels?: string[];
+  beginner?: boolean;
+  unassigned?: boolean;
+  sort?: IssueSort;
+  page?: number;
+  limit?: number;
+}
+
+export interface IssueListResponse {
+  issues: CatalogIssue[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
+export interface IssueFacets {
+  labels: { name: string; color: string; count: number }[];
+  languages: { name: string; count: number }[];
+  repos: { full_name: string; owner: string; name: string; count: number }[];
+  totals: { open: number; beginner: number; unassigned: number; repos: number };
 }

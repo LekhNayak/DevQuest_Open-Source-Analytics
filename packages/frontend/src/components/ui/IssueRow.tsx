@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { CircleDot, MessageSquare } from 'lucide-react';
+import { CircleDot, MessageSquare, Sprout } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../../utils/cn';
 import Badge from './Badge';
@@ -11,10 +11,30 @@ interface IssueRowProps {
   issue: Issue;
   repoOwner: string;
   repoName: string;
+  /** Show "owner/name" in the meta line, for lists that mix repositories. */
+  showRepo?: boolean;
+  /** Mark the issue as beginner-friendly (it has a label such as "good first issue"). */
+  beginner?: boolean;
   className?: string;
 }
 
-export default function IssueRow({ issue, repoOwner, repoName, className }: IssueRowProps) {
+/** Labels the "Good first issue" tag stands in for, so they are not shown twice. */
+export const BEGINNER_LABEL = /good[ _-]?first|beginner|first[ _-]?timers?/i;
+
+export function GoodFirstIssueTag({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold border border-black rounded-full bg-success text-black neo-shadow-sm whitespace-nowrap',
+        className,
+      )}
+    >
+      <Sprout className="h-3 w-3" aria-hidden /> Good first issue
+    </span>
+  );
+}
+
+export default function IssueRow({ issue, repoOwner, repoName, showRepo, beginner, className }: IssueRowProps) {
   return (
     <Link to={`/repos/${repoOwner}/${repoName}/issues/${issue.id}`} className="block">
       <motion.div
@@ -31,13 +51,15 @@ export default function IssueRow({ issue, repoOwner, repoName, className }: Issu
         />
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="text-sm font-bold text-[#000000] truncate">{issue.title}</span>
-            {(issue.labels ?? []).map((l) => (
-              <Badge key={l.name} label={l.name} color={l.color.startsWith('#') ? l.color : `#${l.color}`} size="sm" />
+            <span className="text-sm font-bold text-[#000000] break-words">{issue.title}</span>
+            {beginner && <GoodFirstIssueTag />}
+            {(issue.labels ?? []).filter((l) => !(beginner && BEGINNER_LABEL.test(l.name))).map((l) => (
+              <Badge key={l.name} label={l.name} color={l.color} size="sm" />
             ))}
             {issue.difficulty_label && <DifficultyBadge label={issue.difficulty_label} showPoints />}
           </div>
-          <div className="flex items-center gap-3 text-xs text-gray-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+            {showRepo && <span className="font-bold text-black">{repoOwner}/{repoName}</span>}
             <span>#{issue.external_id}</span>
             <span>opened {formatRelative(issue.created_at)}</span>
             {issue.author_username && <span>by {issue.author_username}</span>}
