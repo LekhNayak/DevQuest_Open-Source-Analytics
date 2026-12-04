@@ -89,16 +89,39 @@ app.use('/api/stats',       statsRouter);
 app.use('/api/meta',        metaRouter);
 app.use('/api/groups',      groupsRouter);
 
-// Health check — verifies DB and Redis connectivity
+// Health check — verifies DB and Redis connectivity, and reports repos whose issue sync is failing
 app.get('/api/health', async (_req, res) => {
   const checks = { db: false, redis: false };
   // 'unknown' = Redis unreachable so we can't tell; 'stale' = no heartbeat in the last 90 s.
   let worker: 'up' | 'stale' | 'unknown' = 'unknown';
+  // 'unknown' = the query failed (e.g. migration 017 not applied yet, so the columns are missing).
+  // Failing repos do not fail the check: the API is still serving, so status is 'degraded' with HTTP 200.
+  let repoSync: { failing: number; repos: { fullName: string; error: string | null; since: string }[] } | 'unknown' = 'unknown';
 
   try {
     await pool.query('SELECT 1');
     checks.db = true;
   } catch { /* remain false */ }
+
+  if (checks.db) {
+    try {
+      const { rows } = await pool.query<{ full_name: string; issues_last_error: string | null; issues_last_error_at: Date; total: number }>(
+        `SELECT full_name, issues_last_error, issues_last_error_at, COUNT(*) OVER()::int AS total FROM repos
+         WHERE issues_last_error_at IS NOT NULL
+           AND (github_issues_synced_at IS NULL OR issues_last_error_at > github_issues_synced_at)
+         ORDER BY issues_last_error_at DESC
+         LIMIT 10`,
+      );
+      repoSync = {
+        failing: rows[0]?.total ?? 0, // all failing repos; `repos` lists the 10 most recent
+        repos: rows.map((row) => ({
+          fullName: row.full_name,
+          error: row.issues_last_error ? row.issues_last_error.slice(0, 200) : null,
+          since: new Date(row.issues_last_error_at).toISOString(),
+        })),
+      };
+    } catch { /* columns missing or query failed: leave 'unknown' */ }
+  }
 
   try {
     const redis = await getRedis();
@@ -108,13 +131,15 @@ app.get('/api/health', async (_req, res) => {
   } catch { /* remain false / unknown */ }
 
   const ok = checks.db && checks.redis;
+  const repoSyncFailing = repoSync !== 'unknown' && repoSync.failing > 0;
   res.status(ok ? 200 : 503).json({
     success: ok,
     data: {
-      status: ok ? 'ok' : 'degraded',
+      status: ok && !repoSyncFailing ? 'ok' : 'degraded',
       db: checks.db ? 'connected' : 'unreachable',
       redis: checks.redis ? 'connected' : 'unreachable',
       worker,
+      repoSync,
       college: process.env.COLLEGE_NAME,
     },
     error: ok ? null : 'One or more services are unavailable',

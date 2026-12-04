@@ -11,6 +11,7 @@
 | `reason=invalid_state` after authorizing | The OAuth `state` expired (10 minutes) or the nonce cookie was lost, for example because the flow started on a different host than the callback. Start again from the same origin. |
 | Connecting GitHub fails with a `TOKEN_ENCRYPTION_KEY` error | The key is missing or is not base64 of exactly 32 bytes. Generate one with `openssl rand -base64 32`. |
 | `/api/health` shows `worker: "stale"` | No worker is running. Set `RUN_INLINE_WORKER=true` in development or start `npm run dev:worker --workspace=packages/backend`. |
+| `/api/health` shows `status: degraded` with `repoSync.failing` | The listed repos' issue sync is failing. Each entry's `error` says why, most often an invalid or expired `GITHUB_API_TOKEN` (HTTP 401) or GitHub rate limiting. Fix the token and restart. The next sync clears the error. |
 | Repos show no issues after seeding | Issue sync runs in the worker. Check that a worker is running and that `GITHUB_API_TOKEN` is set; unauthenticated GitHub requests are limited to 60 an hour. |
 | A merged PR has no points yet | GitHub's search index can lag. Press **Sync now** (once every 2 minutes) or wait for the scheduled sync. Also check the PR's status on your profile: it may be `excluded` or `capped` ([scoring rules](scoring.md)). |
 | A student is missing from the leaderboard | Only users with GitHub connected and at least one counted PR are ranked. Tick **Show members with 0 points** to see the rest. |
