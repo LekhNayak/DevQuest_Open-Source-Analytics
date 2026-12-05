@@ -57,7 +57,9 @@ All variables live in the repository root `.env`. The API, worker, migration run
 | `GITHUB_API_TOKEN` | strongly recommended | `services/githubService.ts` | Server token. Without it GitHub allows 60 requests an hour. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | yes, for GitHub sign-in | `services/githubOAuthService.ts` | OAuth app credentials. Without them, GitHub buttons return `oauth_not_configured`. |
 | `GITHUB_WEBHOOK_SECRET` | yes, for webhooks | `routes/webhooks.ts` | Verifies `X-Hub-Signature-256`. If unset, every delivery is rejected. |
-| `GROQ_API_KEY` | yes, for hints | `services/hintService.ts` | Groq API key for hint generation. |
+| `GROQ_API_KEY` | yes, for hints | `lib/groq.ts` | Groq API key for hint generation. |
+| `GROQ_API_KEY_2`, `GROQ_API_KEY_3`, … | no | `lib/groq.ts` | Fallback Groq keys, used in number order. A key that answers 429 (tokens or requests used up) is skipped for as long as Groq's `retry-after` says, a rejected key (401/403) for an hour; the skip is shared through Redis. When every key is skipped, hint requests return `503` with a retry time. |
+| `GROQ_MODEL` | no | `services/hintService.ts` | Groq chat model for hints. Default `llama-3.1-8b-instant`. `gpt-oss` models get low reasoning effort, hidden reasoning and a 1024-token limit so answers are not cut off. |
 | `API_URL` | yes, for GitHub sign-in | `services/githubOAuthService.ts`, `routes/auth.ts` | Public base URL of the API. The OAuth callback is `${API_URL}/api/auth/github/callback`; an `https://` value also marks the nonce cookie `Secure`. Defaults to `http://localhost:${PORT}`. Use `http://localhost:3000` in development. |
 | `CLIENT_URL` | yes | `index.ts`, `routes/auth.ts` | Frontend origin. Added to the CORS allow list and used for redirects after sign-in. Default `http://localhost:5173`. |
 | `PORT` | no | `index.ts` | API port, default 3000. |

@@ -3,6 +3,7 @@ import { param, validationResult } from 'express-validator';
 import { pool } from '../db/client';
 import { authenticateJWT } from '../auth/middleware';
 import { generateHint, HintIssueData } from '../services/hintService';
+import { GroqUnavailableError } from '../lib/groq';
 import { hintLimiter } from '../middleware/rateLimiter';
 import { log } from '../lib/logger';
 
@@ -102,6 +103,17 @@ async function handleHintRequest(
 
     res.json({ success: true, data: { hintLevel, text, cached }, error: null });
   } catch (err) {
+    if (err instanceof GroqUnavailableError) {
+      const minutes = Math.max(1, Math.ceil(err.retryAfterMs / 60_000));
+      log.warn('HINTS', err.message);
+      res.setHeader('Retry-After', String(Math.ceil(err.retryAfterMs / 1000)));
+      res.status(503).json({
+        success: false,
+        data: null,
+        error: `Hints are busy right now. Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+      });
+      return;
+    }
     log.error('HINTS', err instanceof Error ? err.message : String(err));
     res.status(500).json({ success: false, data: null, error: 'Internal server error' });
   }

@@ -1,12 +1,6 @@
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import { getRedis } from '../lib/redis';
-
-// ─── Grok client ─────────────────────────────────────────────────────────────
-
-const grok = new OpenAI({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: 'https://api.groq.com/openai/v1',
-});
+import { groqChat } from '../lib/groq';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,6 +85,23 @@ function buildMessages(
   ];
 }
 
+// ─── Model ────────────────────────────────────────────────────────────────────
+
+/** Any Groq chat model id; GROQ_MODEL overrides the default. */
+const HINT_MODEL = process.env.GROQ_MODEL?.trim() || 'llama-3.1-8b-instant';
+
+/**
+ * Length settings for the model. Reasoning models (gpt-oss) think before answering and the thinking
+ * counts toward the token limit: at 300 tokens their hints were cut off mid-sentence. For them, keep
+ * the thinking short, leave it out of the reply, and allow room for it.
+ */
+function modelOptions(model: string): Record<string, unknown> {
+  if (/gpt-oss/i.test(model)) {
+    return { max_completion_tokens: 1024, reasoning_effort: 'low', include_reasoning: false };
+  }
+  return { max_tokens: 300 };
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 const HINT_TTL = 7 * 24 * 60 * 60; // 7 days
@@ -108,14 +119,15 @@ export async function generateHint(
     const hit   = await redis.get(cacheKey);
     if (hit) return { text: hit, cached: true };
   } catch {
-    // Redis unavailable — fall through to Grok
+    // Redis unavailable — fall through to Groq
   }
 
-  const response = await grok.chat.completions.create({
-    model:      'llama-3.1-8b-instant',
-    messages:   buildMessages(issue, hintLevel),
-    max_tokens: 300,
-  });
+  // Uses GROQ_API_KEY, then GROQ_API_KEY_2, … when a key runs out (lib/groq.ts).
+  const response = await groqChat({
+    model:    HINT_MODEL,
+    messages: buildMessages(issue, hintLevel),
+    ...modelOptions(HINT_MODEL),
+  } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming); // include_reasoning is a Groq extension
 
   const text = response.choices[0]?.message?.content ?? '';
 
