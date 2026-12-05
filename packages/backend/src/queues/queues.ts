@@ -1,6 +1,7 @@
 import { Queue, JobsOptions } from 'bullmq';
 import { producerConnection } from './connection';
 import { log } from '../lib/logger';
+import { scheduleDrain } from '../serverless/trigger';
 
 // ─── Names & job shapes ───────────────────────────────────────────────────────
 
@@ -101,7 +102,9 @@ export async function enqueueRepoSync(
       ...(o.delayMs  !== undefined && { delay: o.delayMs }),
     });
     // When deduplicated, add() hands back the id of the job that is already queued.
-    return { queued: job.id !== existingJobId };
+    const queued = job.id !== existingJobId;
+    if (queued) scheduleDrain(`repo ${d.owner}/${d.name}`); // drain mode only (Vercel)
+    return { queued };
   } catch (err) {
     log.warn('QUEUE', `enqueueRepoSync(${d.owner}/${d.name}) failed: ${err instanceof Error ? err.message : String(err)}`);
     return { queued: false };
@@ -127,7 +130,9 @@ export async function enqueueUserSync(
       ...(o.priority !== undefined && { priority: o.priority }),
       ...(o.delayMs  !== undefined && { delay: o.delayMs }),
     });
-    return { queued: job.id !== existingJobId };
+    const queued = job.id !== existingJobId;
+    if (queued) scheduleDrain(`user ${d.userId}`); // drain mode only (Vercel)
+    return { queued };
   } catch (err) {
     log.warn('QUEUE', `enqueueUserSync(${d.userId}) failed: ${err instanceof Error ? err.message : String(err)}`);
     return { queued: false };

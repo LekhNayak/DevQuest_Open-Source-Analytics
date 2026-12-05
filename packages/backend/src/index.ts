@@ -23,11 +23,14 @@ import meRouter          from './routes/me';
 import statsRouter       from './routes/stats';
 import metaRouter        from './routes/meta';
 import groupsRouter      from './routes/groups';
+import cronRouter        from './routes/cron';
 import { ensureCollegeGroups } from './services/groupService';
+import { DRAIN_LAST_KEY, isDrainMode, onVercel } from './serverless/mode';
+import { drainTick } from './serverless/trigger';
 
 // Last-resort logging. An unhandled rejection (e.g. a forgotten await in a route) must not
 // take the API down; an uncaught exception leaves the process in an unknown state, so log it
-// and exit so the supervisor (docker restart policy / nodemon) brings up a clean one.
+// and exit so the supervisor (docker restart policy / nodemon / Vercel) brings up a clean one.
 process.on('unhandledRejection', (reason) => {
   log.error('PROCESS', `unhandledRejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
 });
@@ -72,6 +75,10 @@ app.use('/api/webhooks', webhooksRouter);
 
 app.use(express.json());
 
+// Drain mode (Vercel): no worker is always on, so requests now and then start a queue drain in the
+// background (at most one every DRAIN_TICK_SECONDS). A no-op with long-lived workers.
+app.use('/api', drainTick);
+
 // Rate limiting (the stricter authLimiter is applied per-route inside routes/auth.ts so /auth/me
 // and the OAuth redirects aren't throttled at 10/15min)
 app.use('/api', generalLimiter);
@@ -88,12 +95,15 @@ app.use('/api/me',          meRouter);
 app.use('/api/stats',       statsRouter);
 app.use('/api/meta',        metaRouter);
 app.use('/api/groups',      groupsRouter);
+app.use('/api/cron',        cronRouter);
 
 // Health check — verifies DB and Redis connectivity, and reports repos whose issue sync is failing
 app.get('/api/health', async (_req, res) => {
   const checks = { db: false, redis: false };
-  // 'unknown' = Redis unreachable so we can't tell; 'stale' = no heartbeat in the last 90 s.
-  let worker: 'up' | 'stale' | 'unknown' = 'unknown';
+  // 'unknown' = Redis unreachable so we can't tell; 'stale' = no heartbeat in the last 90 s;
+  // 'serverless' = drain mode (Vercel), where jobs run in drains instead of an always-on worker.
+  let worker: 'up' | 'stale' | 'unknown' | 'serverless' = 'unknown';
+  let lastDrainAt: string | null = null;
   // 'unknown' = the query failed (e.g. migration 017 not applied yet, so the columns are missing).
   // Failing repos do not fail the check: the API is still serving, so status is 'degraded' with HTTP 200.
   let repoSync: { failing: number; repos: { fullName: string; error: string | null; since: string }[] } | 'unknown' = 'unknown';
@@ -127,7 +137,12 @@ app.get('/api/health', async (_req, res) => {
     const redis = await getRedis();
     await redis.ping();
     checks.redis = true;
-    worker = (await redis.get('worker:heartbeat')) ? 'up' : 'stale';
+    if (isDrainMode()) {
+      worker = 'serverless';
+      lastDrainAt = await redis.get(DRAIN_LAST_KEY);
+    } else {
+      worker = (await redis.get('worker:heartbeat')) ? 'up' : 'stale';
+    }
   } catch { /* remain false / unknown */ }
 
   const ok = checks.db && checks.redis;
@@ -139,6 +154,7 @@ app.get('/api/health', async (_req, res) => {
       db: checks.db ? 'connected' : 'unreachable',
       redis: checks.redis ? 'connected' : 'unreachable',
       worker,
+      ...(worker === 'serverless' && { lastDrainAt }),
       repoSync,
       college: process.env.COLLEGE_NAME,
     },
@@ -151,21 +167,27 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ success: false, data: null, error: 'Not found' });
 });
 
-app.listen(PORT, () => {
-  log.server(`Listening on http://localhost:${PORT}`);
+// Apply COLLEGE_NAME to the 'college' group (idempotent), once per process / function instance.
+// Non-fatal: fails harmlessly if migrations 015+ haven't been applied yet.
+ensureCollegeGroups().catch((err: unknown) => {
+  log.error('DB', `ensureCollegeGroups failed (have migrations been run?): ${err instanceof Error ? err.message : String(err)}`);
+});
 
-  // Apply COLLEGE_NAME to the 'college' group (idempotent). Non-fatal: fails harmlessly if
-  // migrations 015+ haven't been applied yet.
-  ensureCollegeGroups().catch((err: unknown) => {
-    log.error('DB', `ensureCollegeGroups failed (have migrations been run?): ${err instanceof Error ? err.message : String(err)}`);
-  });
+// On Vercel the exported app is the function handler; everywhere else, listen on PORT.
+export default app;
+
+if (!onVercel()) app.listen(PORT, () => {
+  log.server(`Listening on http://localhost:${PORT}`);
   log.server(`Environment: ${process.env.NODE_ENV ?? 'development'}`);
   log.redis(`Connecting to ${process.env.REDIS_URL ?? 'redis://localhost:6379'}`);
   log.db(`Connected to Neon PostgreSQL`);
 
   // Local dev convenience: run the queue workers inside the API process so `npm run dev`
   // is enough. Production runs them in the separate worker service (RUN_INLINE_WORKER=false).
-  if (process.env.RUN_INLINE_WORKER === 'true') {
+  // In drain mode the API processes jobs itself (serverless/drain.ts), so no workers start.
+  if (isDrainMode()) {
+    log.queue('Drain mode: jobs run in queue drains started by enqueues, request ticks and the cron');
+  } else if (process.env.RUN_INLINE_WORKER === 'true') {
     void startInlineWorkers();
   } else {
     log.queue('Inline workers off (RUN_INLINE_WORKER != true): jobs need a worker process (npm run dev:worker --workspace=packages/backend)');

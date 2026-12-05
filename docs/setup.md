@@ -63,7 +63,11 @@ All variables live in the repository root `.env`. The API, worker, migration run
 | `PORT` | no | `index.ts` | API port, default 3000. |
 | `NODE_ENV` | no | `index.ts` | Only logged. |
 | `COLLEGE_NAME` | no | `services/groupService.ts`, `routes/meta.ts` | Display name of the top-level `college` group. Applied on every API start. |
-| `RUN_INLINE_WORKER` | no | `index.ts` | `true` runs workers inside the API. Use `false` in production. |
+| `RUN_INLINE_WORKER` | no | `index.ts` | `true` runs workers inside the API. Use `false` in production. Ignored in drain mode. |
+| `QUEUE_MODE` | no | `serverless/mode.ts` | `drain`: no workers; the API processes the queues in bounded drains (Vercel). `worker`: long-lived workers. Default `drain` when `VERCEL=1`, else `worker`. See [Deployment](deployment.md#how-jobs-run-without-a-worker). |
+| `CRON_SECRET` | yes, on Vercel | `routes/cron.ts` | Bearer token Vercel's cron sends to `GET /api/cron/drain`. Without it the route always answers `401`. |
+| `DRAIN_BUDGET_MS` | no | `serverless/drain.ts` | How long a drain keeps starting jobs. Default 200000 (the function limit is 300 s). |
+| `DRAIN_TICK_SECONDS` | no | `serverless/trigger.ts` | Minimum gap between request-triggered drains. Default 600. |
 | `SCORING_MIN_REPO_STARS` | no | `config/scoring.ts` | PRs to repos with fewer stars earn nothing. Default 10. |
 | `BACKFILL_DAYS` | no | `config/scoring.ts` | How far back the first sync looks. Default 365. |
 | `MAX_BACKFILL_PAGES_PER_RUN` | no | `services/issueService.ts` | Pages of 100 open issues the full pass reads per repo sync; the next sync continues from a saved cursor. Default 5. |

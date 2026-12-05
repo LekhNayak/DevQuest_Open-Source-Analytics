@@ -57,7 +57,7 @@ Students connect GitHub once. A background worker finds their merged PRs, scores
 
 ## Architecture
 
-DevQuest is an npm workspaces monorepo: an Express API and a React single-page app, with PostgreSQL as the source of truth and Redis for job queues and caches. The API only answers requests and enqueues jobs; a separate worker process (the same image, started with `node dist/worker.js`) does all GitHub syncing. In development, `RUN_INLINE_WORKER=true` runs the workers inside the API process.
+DevQuest is an npm workspaces monorepo: an Express API and a React single-page app, with PostgreSQL as the source of truth and Redis for job queues and caches. The API only answers requests and enqueues jobs; a separate worker process (the same image, started with `node dist/worker.js`) does all GitHub syncing. In development, `RUN_INLINE_WORKER=true` runs the workers inside the API process. On Vercel there is no worker process: the API runs the same jobs itself in short queue drains after requests and from a daily cron ([deployment](docs/deployment.md#vercel)).
 
 ```mermaid
 flowchart TB
@@ -119,7 +119,7 @@ More detail, including the data model and the sign-in flow: [docs/architecture.m
 | Database | PostgreSQL (Neon in production) via `pg`, 17 plain SQL migrations |
 | Auth | Email and password (`scrypt`), GitHub OAuth, JWT sessions, AES-256-GCM encrypted GitHub tokens |
 | AI hints | Groq API (`llama-3.1-8b-instant`) through the `openai` SDK |
-| Deploy | Docker, nginx, GitLab CI, AWS ECR, AWS EC2 |
+| Deploy | Vercel (frontend, and the API as a function with queue drains), Neon, Upstash Redis; or Docker, nginx, GitLab CI on AWS |
 
 ## Quick start
 
@@ -152,7 +152,7 @@ To sign in with GitHub and earn points locally, you also need a GitHub OAuth app
 | [Architecture](docs/architecture.md) | Processes, queues and schedules, data model, sign-in flow |
 | [Scoring](docs/scoring.md) | Points per PR, exclusions, bonuses, caps, issue difficulty |
 | [API](docs/api.md) | Every HTTP endpoint, auth and rate limits |
-| [Deployment](docs/deployment.md) | Docker Compose, the GitLab CI pipeline, production settings |
+| [Deployment](docs/deployment.md) | Vercel (Hobby), Docker Compose, the GitLab CI pipeline, production settings |
 | [Troubleshooting](docs/troubleshooting.md) | Common errors and their fixes |
 
 ## Good to know

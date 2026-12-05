@@ -27,7 +27,8 @@ Failures set `success: false`, an `error` message, and sometimes a machine-reada
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/health` | none | Database and Redis status, worker heartbeat (`up`, `stale`, `unknown`), college name. `503` when the database or Redis is down. |
+| GET | `/health` | none | Database and Redis status, worker heartbeat (`up`, `stale`, `unknown`, or `serverless` with `lastDrainAt` in drain mode), college name. `503` when the database or Redis is down. |
+| GET | `/cron/drain` | `Authorization: Bearer $CRON_SECRET` | Called by the Vercel cron. Runs a queue drain and returns `{ ran, jobs, ms }`; `ran: false` when another drain holds the lock. `401` without the secret. |
 | GET | `/meta` | none | Point table, scoring thresholds, college name and slug. Cached 5 minutes. |
 
 ## Auth

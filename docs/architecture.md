@@ -12,6 +12,7 @@ packages/
     src/routes/           One router per /api/<prefix>
     src/services/         Business logic: sync, scoring, stats, GitHub client, OAuth
     src/workers/          Queue processors and GitHub error handling
+    src/serverless/       Drain mode for Vercel: queue drains, their triggers, mode switch
     src/queues/           Queue definitions and enqueue helpers
     src/config/scoring.ts Points table and scoring thresholds
     src/db/migrations/    Plain SQL migrations, applied in file name order
@@ -29,6 +30,8 @@ lambda/sonar_scan.py      Stand-alone SonarCloud scan script (not called by the 
 | Worker | `node dist/worker.js` | Runs the three queue workers and registers the maintenance schedules. Drains in-flight jobs on SIGTERM (30 s limit). |
 | nginx | frontend image | Serves the built SPA and proxies `/api` to the API container. |
 
+On Vercel there is no worker process: the API runs in drain mode and processes the queues itself after enqueues, on a request tick and from a daily cron. See [Deployment](deployment.md#how-jobs-run-without-a-worker).
+
 Both Node processes exit on an uncaught exception and rely on the Docker restart policy (or nodemon in development). Unhandled promise rejections are logged and do not exit.
 
 ## Queues
@@ -41,12 +44,12 @@ All queues use 5 attempts with exponential backoff starting at 30 s. Repo and us
 | `user-sync` | `sync-user-contributions` | 4 | Searches the user's merged PRs, scores them and writes `contributions`. See the sync diagram in the README. |
 | `maintenance` | see below | 1 | Scheduled fan-outs and housekeeping. |
 
-Scheduled maintenance jobs, registered idempotently on every worker start:
+Scheduled maintenance jobs, registered idempotently on every worker start (in drain mode, on the first drain of each function instance, without `heartbeat`):
 
 | Job | Schedule | Work |
 |---|---|---|
 | `heartbeat` | every 30 s | Writes `worker:heartbeat` to Redis (90 s TTL), read by `/api/health`. |
-| `fanout-user-syncs` | every 5 min | Queues up to 200 accounts whose `next_sync_at` has passed and whose token is active, with 0 to 60 s of jitter. |
+| `fanout-user-syncs` | every 5 min | Queues up to 200 accounts whose `next_sync_at` has passed and whose token is active, with 0 to 60 s of jitter (none in drain mode). |
 | `fanout-repo-syncs` | every 15 min | Queues up to 100 repos: featured or watched repos older than 1 hour, repos viewed in the last 14 days older than 24 hours, and repos part-way through a full issue pass (older than 10 minutes). |
 | `reconcile-nightly` | 03:00 UTC | Queues a `reconcile` sync for every connected account, spaced 2 s apart. A reconcile re-scans at least the last 30 days. |
 | `recompute-scores` | manual | Re-scores stored contributions whose `scoring_version` is behind `SCORING.version`, without calling GitHub. Trigger with `maintenanceQueue.add('recompute-scores', {})`. |

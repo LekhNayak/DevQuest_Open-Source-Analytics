@@ -2,7 +2,74 @@
 
 [Back to README](../README.md)
 
-Production runs four containers on one host: Redis, the API, the worker (the same image as the API, started with `node dist/worker.js`) and nginx serving the frontend. PostgreSQL is external (Neon).
+There are two supported setups:
+
+- **Vercel** (current production): the frontend and the API are two Vercel projects from this repository, with Neon for PostgreSQL and Upstash for Redis. Works on the free Hobby plan.
+- **Docker** on one host: Redis, the API, a worker and nginx in containers. See [Docker](#docker).
+
+## Vercel
+
+### How jobs run without a worker
+
+Vercel Functions only run while handling a request, so there is no always-on worker. On Vercel the API runs in **drain mode** (`QUEUE_MODE=drain`, the default when `VERCEL=1`): it processes the BullMQ queues itself, in a *drain* that runs after the response has been sent (`waitUntil`) for up to `DRAIN_BUDGET_MS` (200 s), inside the function's 300 s limit (`packages/backend/vercel.json`). A drain is started by:
+
+1. **An enqueue.** Connecting GitHub, a manual sync, a webhook or a stale repo page queues a job and starts a drain at once (`serverless/trigger.ts`).
+2. **A request tick.** At most once every `DRAIN_TICK_SECONDS` (600 s), any API request starts a drain. Due delayed jobs and the repeat schedules (user fan-out every 5 min, repo fan-out every 15 min, nightly reconcile) run then, so scheduled syncs keep pace with traffic.
+3. **The daily cron.** `vercel.json` calls `GET /api/cron/drain` at 03:05 UTC (Hobby crons run at most once a day), so syncs still run on a day without visitors. Vercel sends `Authorization: Bearer $CRON_SECRET`; other callers get `401`.
+
+Only one drain runs at a time (a Redis lock). Each drain processes jobs with the same concurrency and failure handling as the long-lived worker: retries with backoff, permanent failure on 404 or bad credentials, rate-limit pauses that do not use an attempt. A job whose function was killed mid-run is retried once its lock (330 s) expires. `/api/health` reports `worker: "serverless"` and `lastDrainAt`.
+
+Limits of drain mode: with no visitors, scheduled syncs wait for the daily cron; a single job must finish within about 100 s after the drain budget ends (repo and user syncs take seconds; the nightly reconcile with many users could need to be split).
+
+### 1. Redis (Upstash)
+
+In the Vercel dashboard, **Storage > Create > Upstash for Redis** (Marketplace, free plan), or create a database at upstash.com. Copy its TCP connection string, `rediss://default:<password>@<host>:6379`. Use that as `REDIS_URL`; the REST URL and token are not used. Drain mode does not poll Redis, so the free command quota is enough for a small deployment.
+
+### 2. Database (Neon)
+
+Use Neon's **pooled** connection string (host contains `-pooler`) as `DATABASE_URL`: each function instance opens its own pool. Run migrations from your machine before deploying new code:
+
+```bash
+npm run migrate --workspace=packages/backend
+```
+
+### 3. API project
+
+**Add New > Project**, import this repository, then:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `packages/backend` |
+| Framework Preset | Express (detected from `src/index.ts`, which exports the app) |
+| Build / Install commands | defaults |
+
+Environment variables (Production):
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Neon pooled connection string |
+| `REDIS_URL` | Upstash `rediss://` URL |
+| `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` | as in `.env`. Changing `TOKEN_ENCRYPTION_KEY` makes stored GitHub tokens unreadable. |
+| `GITHUB_API_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GROQ_API_KEY`, `COLLEGE_NAME` | as in `.env` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the production OAuth app (below) |
+| `API_URL` | the API's public origin, e.g. `https://devquest-api.vercel.app` (no trailing `/api`) |
+| `CLIENT_URL` | the frontend origin, e.g. `https://devquest.lekh.online` |
+| `CRON_SECRET` | a random string of 16+ characters, e.g. `openssl rand -hex 32` |
+
+Leave `PORT` and `RUN_INLINE_WORKER` unset. Deploy, then open `https://<api>/api/health`: `db` and `redis` should be `connected` and `worker` `serverless`.
+
+### 4. GitHub
+
+- **OAuth app**: set the Authorization callback URL to `${API_URL}/api/auth/github/callback`. A GitHub OAuth app has one callback URL, so keep a second OAuth app for local development (`http://localhost:3000/api/auth/github/callback`).
+- **Webhooks** (optional): point catalog repo webhooks at `${API_URL}/api/webhooks`.
+
+### 5. Frontend project
+
+The frontend project uses Root Directory `packages/frontend` (Vite preset). Set `VITE_API_URL` to `${API_URL}/api` and redeploy: it is read at build time. The browser then calls the API directly; the API's CORS list already includes `CLIENT_URL`, `devquest.lekh.online`, `devquest.vercel.app` and `open-source-analytics-platform-devo.vercel.app`. `packages/frontend/vercel.json` rewrites every path except `/assets/*` to `index.html`, so deep links such as `/repos/facebook/react` load the app.
+
+## Docker
+
+This setup runs four containers on one host: Redis, the API, the worker (the same image as the API, started with `node dist/worker.js`) and nginx serving the frontend. PostgreSQL is external (Neon).
 
 ## Images
 
@@ -58,6 +125,7 @@ docker compose run --rm backend node dist/db/migrate.js
 - Run exactly one kind of worker: the `worker` container with `RUN_INLINE_WORKER=false` everywhere.
 - Point GitHub webhooks for catalog repos at `${API_URL}/api/webhooks`.
 - Check `GET /api/health`: `db` and `redis` should be `connected` and `worker` should be `up`.
+- Do not set `QUEUE_MODE=drain` here: the worker container processes the queues.
 
 ## Other files
 

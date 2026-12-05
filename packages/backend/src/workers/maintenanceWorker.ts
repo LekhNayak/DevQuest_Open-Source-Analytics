@@ -9,6 +9,7 @@ import {
   maintenanceQueue,
 } from '../queues/queues';
 import { reconcileAll, recomputeScores } from '../services/contributionService';
+import { isDrainMode } from '../serverless/mode';
 
 export const HEARTBEAT_KEY = 'worker:heartbeat';
 const HEARTBEAT_TTL_SEC = 90;
@@ -65,8 +66,9 @@ async function fanoutUserSyncs(): Promise<void> {
 
   let queued = 0;
   await inBatches(rows, async ({ user_id }) => {
-    // Random 0-60 s delay spreads the burst so syncs don't all hit GitHub at once.
-    const delayMs = Math.floor(Math.random() * USER_FANOUT_MAX_DELAY_MS);
+    // Random 0-60 s delay spreads the burst so syncs don't all hit GitHub at once. Not in drain
+    // mode (Vercel): the drain that ran this fan-out would end before delayed jobs fell due.
+    const delayMs = isDrainMode() ? undefined : Math.floor(Math.random() * USER_FANOUT_MAX_DELAY_MS);
     const res = await enqueueUserSync({ userId: user_id, reason: 'scheduled' }, { delayMs });
     if (res.queued) queued++;
   });
@@ -146,17 +148,21 @@ export async function processMaintenance(job: Job): Promise<void> {
  * Register (idempotently) the repeating maintenance jobs. Safe to call on every worker boot;
  * upsertJobScheduler updates an existing scheduler in place instead of duplicating it.
  * `recompute-scores` has no schedule: trigger it with `maintenanceQueue.add('recompute-scores', {})`.
+ *
+ * `heartbeat: false` (drain mode) leaves out the 30 s worker heartbeat, and removes it if an earlier
+ * deployment registered it: no process is always on to answer it.
  */
-export async function registerSchedulers(): Promise<void> {
+export async function registerSchedulers({ heartbeat = true }: { heartbeat?: boolean } = {}): Promise<void> {
   // Repeats re-run on their own, so a failed run is not retried and finished runs are not kept.
   const opts = { attempts: 1, removeOnComplete: true, removeOnFail: { count: 20 } };
 
   const schedulers: Array<{ id: MaintenanceJobName; repeat: { every: number } | { pattern: string; tz: string } }> = [
-    { id: 'heartbeat',         repeat: { every: HEARTBEAT_EVERY_MS } },
+    ...(heartbeat ? [{ id: 'heartbeat' as const, repeat: { every: HEARTBEAT_EVERY_MS } }] : []),
     { id: 'fanout-user-syncs', repeat: { every: 5 * 60_000 } },
     { id: 'fanout-repo-syncs', repeat: { every: 15 * 60_000 } },
     { id: 'reconcile-nightly', repeat: { pattern: '0 3 * * *', tz: 'UTC' } },
   ];
+  if (!heartbeat) await maintenanceQueue.removeJobScheduler('heartbeat');
 
   for (const { id, repeat } of schedulers) {
     await maintenanceQueue.upsertJobScheduler(id, repeat, { name: id, data: {}, opts });

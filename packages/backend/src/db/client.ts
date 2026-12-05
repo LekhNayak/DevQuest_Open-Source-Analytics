@@ -1,6 +1,7 @@
 import path from 'path';
 import dotenv from 'dotenv';
 import { Pool, types } from 'pg';
+import { attachDatabasePool } from '@vercel/functions';
 import { log } from '../lib/logger';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
@@ -20,10 +21,16 @@ function buildConnectionString(raw: string): string {
 
 const connectionString = buildConnectionString(process.env.DATABASE_URL!);
 
+const onVercel = process.env.VERCEL === '1';
+
 export const pool = new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
+  // Vercel Functions: close idle clients soon, so a suspended instance doesn't hold Neon connections.
+  ...(onVercel && { idleTimeoutMillis: 5_000 }),
 });
+// Lets Vercel keep the instance alive just long enough to close those idle clients cleanly.
+if (onVercel) attachDatabasePool(pool);
 
 // Idle clients that error (e.g. Neon closing a connection) must not crash the process.
 pool.on('error', (err: Error) => {
