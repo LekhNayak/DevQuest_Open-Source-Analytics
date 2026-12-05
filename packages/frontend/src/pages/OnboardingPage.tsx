@@ -69,7 +69,7 @@ export default function OnboardingPage() {
   // Signed in but /auth/me hasn't returned yet (route guard already ensured there is a session).
   if (!user) {
     return (
-      <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center bg-surface">
+      <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center">
         <Spinner size="lg" />
       </div>
     );
@@ -81,7 +81,7 @@ export default function OnboardingPage() {
   const step: 1 | 2 = connected || skipped ? 2 : 1;
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4 bg-surface">
+    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4">
       <div className="w-full max-w-md">
         {step === 1 ? (
           <div className="bg-white border-[3px] border-black rounded-[12px] neo-shadow p-8">

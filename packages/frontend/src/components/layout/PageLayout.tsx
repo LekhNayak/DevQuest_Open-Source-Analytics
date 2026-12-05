@@ -8,7 +8,7 @@ interface PageLayoutProps {
 
 export default function PageLayout({ children }: PageLayoutProps) {
   return (
-    <div className="min-h-screen bg-surface font-body flex flex-col">
+    <div className="min-h-screen font-body flex flex-col">
       <Navbar />
       <div className="flex-1">
         {children}

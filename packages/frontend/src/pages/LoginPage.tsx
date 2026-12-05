@@ -75,7 +75,7 @@ export default function LoginPage() {
     'placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:ring-4 focus:ring-brand transition-all';
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4 bg-surface relative overflow-hidden">
+    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-4 relative overflow-hidden">
       {[
         { x: '10%', y: '20%', color: 'bg-brand', delay: 0 },
         { x: '80%', y: '10%', color: 'bg-black', delay: 0.2 },

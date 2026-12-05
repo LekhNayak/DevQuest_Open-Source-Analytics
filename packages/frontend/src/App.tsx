@@ -42,7 +42,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function NotFound() {
   return (
-    <main className="flex min-h-[calc(100vh-3.5rem)] flex-col items-center justify-center px-4 text-center bg-surface">
+    <main className="flex min-h-[calc(100vh-3.5rem)] flex-col items-center justify-center px-4 text-center">
       <p className="text-6xl font-black text-black font-display mb-2">404</p>
       <h1 className="text-xl font-black text-black font-display mb-1">Page not found</h1>
       <p className="text-sm text-gray-500 font-body mb-6 max-w-sm">

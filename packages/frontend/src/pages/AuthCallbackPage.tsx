@@ -48,7 +48,7 @@ export default function AuthCallbackPage() {
 
   if (error) {
     return (
-      <div className="min-h-[calc(100vh-3.5rem)] bg-surface flex items-center justify-center">
+      <div className="min-h-[calc(100vh-3.5rem)] flex items-center justify-center">
         <ErrorState title="GitHub sign-in failed" message={error}>
           <Link
             to="/login"
@@ -62,7 +62,7 @@ export default function AuthCallbackPage() {
   }
 
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-surface flex flex-col items-center justify-center gap-3">
+    <div className="min-h-[calc(100vh-3.5rem)] flex flex-col items-center justify-center gap-3">
       <Spinner size="lg" />
       <p className="text-sm font-bold text-black font-body">Signing you in with GitHub…</p>
     </div>
