@@ -7,6 +7,9 @@ node_modules/
 .env
 .env.local
 .env.*.local
+# Any other env file (e.g. .env.vercel); only the example is committed
+.env.*
+!.env.example
 
 # Build outputs
 dist/
