@@ -2,7 +2,7 @@
 
 # DevQuest
 
-DevQuest ranks a college's students by the pull requests they get merged into open-source projects, and helps them find issues to start with.
+
 
 Students connect GitHub once. A background worker finds their merged PRs, scores each one, and updates leaderboards for the whole college, each branch, each year and each branch-year class.
 
